@@ -616,7 +616,8 @@ func (r *renderer) musicPage(s scene, mv musicView, art *musicArt, l musicLayout
 	} else {
 		draw.Draw(r.dst, r.dst.Rect, art.ground, image.Point{}, draw.Src)
 	}
-	summary := tr("ui_nothing_playing")
+	// The bar names what plays; with nothing, it says nothing, as the page below already does.
+	summary := ""
 	if mv.rd.Title != "" || mv.rd.Now != "" {
 		summary = mv.rd.Now
 		if summary == "" {
