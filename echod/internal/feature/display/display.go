@@ -3613,6 +3613,11 @@ func (d *Display) frame() (next time.Duration) {
 		d.deckDrawn = ""
 		defer func() { next = min(next, pageMoveFrame) }()
 	}
+	if d.r.captionsLeave(now) {
+		// The captions of a turn just over fading from the page: the next frame draws it again.
+		d.deckDrawn = ""
+		defer func() { next = min(next, pageMoveFrame) }()
+	}
 	if d.r.captionsEntering(now) {
 		defer func() { next = min(next, pageMoveFrame) }()
 	}

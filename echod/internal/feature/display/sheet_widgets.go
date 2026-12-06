@@ -97,6 +97,11 @@ type paint struct {
 	// captions now up first came: they rise into place over captionsEnter (render_cue.go).
 	captionsHad  bool
 	captionsFrom time.Time
+	// captionsShot is the captions as last drawn, where they were (captionsShotAt), to fade out over
+	// the page once they are gone; captionsGone is when they went.
+	captionsShot   []uint8
+	captionsShotAt image.Rectangle
+	captionsGone   time.Time
 
 	// sNum and sDen scale this screen's fixed sizes against the panel the layout was drawn for. The
 	// Echo Show 5 is that panel and stays 1:1; the Show 8 is 4:3 of it across.

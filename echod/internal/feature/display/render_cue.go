@@ -216,7 +216,9 @@ func (r *renderer) captions(s scene, text string, ink color.RGBA) {
 	}
 	k := r.captionsIn(s.now)
 	r.setCaptionsAt(strip)
-	r.appearIn(card.Inset(-r.s(2)).Union(strip), k, -r.s(captionsRise), func() {
+	region := card.Inset(-r.s(2)).Union(strip)
+	defer r.keepCaptions(region)
+	r.appearIn(region, k, -r.s(captionsRise), func() {
 		r.fillRound(card, float64(r.s(20)), under)
 		onPhoto(func() {
 			rtl := isRTLText(text)
@@ -368,4 +370,56 @@ func (r *renderer) captionsPack(s scene, v *turnPackView, text string, isReply b
 			drawHeading()
 		}
 	})
+}
+
+// captionsLeaveFor is how long captions take to fade once the turn is over.
+const captionsLeaveFor = 180 * time.Millisecond
+
+// keepCaptions copies the captions just drawn in b, to fade out from when they go.
+func (r *renderer) keepCaptions(b image.Rectangle) {
+	b = b.Intersect(r.dst.Rect)
+	r.captionsShotAt = b
+	r.captionsShot = r.captionsShot[:0]
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		o := r.dst.PixOffset(b.Min.X, y)
+		r.captionsShot = append(r.captionsShot, r.dst.Pix[o:o+4*b.Dx()]...)
+	}
+	r.captionsGone = time.Time{}
+}
+
+// captionsLeave lays the captions last drawn over a frame that has none, fading, for a moment after they
+// went, and reports whether they are still fading. Called once the frame is drawn.
+func (r *renderer) captionsLeave(now time.Time) bool {
+	r.zmu.Lock()
+	up := !r.captionsAt.Empty()
+	r.zmu.Unlock()
+	if up || sheetEnter <= 0 || len(r.captionsShot) == 0 {
+		return false
+	}
+	if r.captionsGone.IsZero() {
+		if !r.captionsHad {
+			return false // gone for longer than the frame before: nothing to fade
+		}
+		// As if they went a frame ago: this frame is already a step of the fade.
+		r.captionsGone = now.Add(-pageMoveFrame)
+	}
+	t := float64(now.Sub(r.captionsGone)) / float64(captionsLeaveFor)
+	b := r.captionsShotAt
+	if t >= 1 || !b.In(r.dst.Rect) || len(r.captionsShot) != 4*b.Dx()*b.Dy() {
+		r.captionsShot = r.captionsShot[:0]
+		return false
+	}
+	a := uint32((1-easeOut(t))*256 + 0.5)
+	c := 256 - a
+	w := 4 * b.Dx()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		o := r.dst.PixOffset(b.Min.X, y)
+		d, s := r.dst.Pix[o:o+w], r.captionsShot[(y-b.Min.Y)*w:(y-b.Min.Y+1)*w]
+		for i := 0; i < w; i += 4 {
+			d[i] = uint8((uint32(s[i])*a + uint32(d[i])*c) >> 8)
+			d[i+1] = uint8((uint32(s[i+1])*a + uint32(d[i+1])*c) >> 8)
+			d[i+2] = uint8((uint32(s[i+2])*a + uint32(d[i+2])*c) >> 8)
+		}
+	}
+	return true
 }
