@@ -3190,6 +3190,9 @@ func (d *Display) frame() (next time.Duration) {
 	if view.Phase == "idle" && (view.Heard != "" || view.Reply != "" || view.Failed != "") && now.Sub(at) < lingerFor(view.Reply, view.Failed) {
 		s.phase = "lingering"
 		s.failed = failedShown(view.Failed)
+		// The words go when their time is up, not at the next frame the page would have drawn anyway.
+		left := lingerFor(view.Reply, view.Failed) - now.Sub(at) + 20*time.Millisecond
+		defer func() { next = min(next, max(left, 20*time.Millisecond)) }()
 	}
 	d.mu.Lock()
 	quiet := d.quiet
