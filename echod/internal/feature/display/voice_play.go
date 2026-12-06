@@ -183,8 +183,16 @@ func (r *renderer) voicePlayPill(s scene) {
 	}
 	w := padX*2 + icon + r.s(14) + max(r.width(r.small, line), r.width(r.micro, sub))
 	x := (r.w - w) / 2
-	// It rises from under the edge into place.
-	y := r.h - r.s(20) - h + int(float64(r.s(26))*(1-k))
+	// It rises from under the edge into place: above a cue's captions when they are up too, or over
+	// the controls at the foot of a page that has them.
+	foot := r.h - r.s(20)
+	r.zmu.Lock()
+	capt := r.captionsAt
+	r.zmu.Unlock()
+	if !capt.Empty() {
+		foot = capt.Min.Y - r.s(14)
+	}
+	y := foot - h + int(float64(r.s(26))*(1-k))
 	b := image.Rect(x, y, x+w, y+h)
 	r.fillRound(b.Inset(-r.s(2)), float64(h)/2+float64(r.s(2)), fadeTo(white255, 0.10*k))
 	r.fillRound(b, float64(h)/2, fadeTo(black255, 0.86*k))

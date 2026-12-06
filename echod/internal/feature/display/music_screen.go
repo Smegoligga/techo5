@@ -50,6 +50,8 @@ type musicView struct {
 	hasPos          bool
 	vol             volumeTarget
 	bright          int
+	brightShown     float64 // the brightness slider's level, gliding to bright (glideSliders)
+	gliding         bool
 	shuffle         bool
 	repeat          string
 	modeKnown       bool
@@ -200,6 +202,7 @@ func musicFill(d *Display, v *customView) {
 	}
 	lyricsUp := musicUI.lyricsUp
 	musicUI.Unlock()
+	mv.gliding = glideSliders(&mv, now)
 	if mv.playing && !mv.paused {
 		// A song playing is somebody listening, and the words are read, not touched: the panel stays.
 		d.mu.Lock()
@@ -223,6 +226,8 @@ func musicNext(s scene) time.Duration {
 		return lyricsNext(mv, s.now)
 	case mv.drag != "":
 		return 50 * time.Millisecond
+	case mv.gliding:
+		return 33 * time.Millisecond
 	case musicFavMoving(s.now), musicToggleMoving(s.now):
 		return 33 * time.Millisecond
 	case musicSkip(s.now, mv.rd.Title) > 0 && musicSkip(s.now, mv.rd.Title) < 1:
@@ -650,7 +655,7 @@ func musicDraw(r *renderer, s scene) []customZone {
 	// What moves, over the kept page: where the song is and the sliders' levels.
 	soff := image.Pt(0, lift(3))
 	r.musicSliderLevel(l.volPill.Add(soff), l.volTrack.Add(soff), mv.vol.level, mv.drag == "vol", pal)
-	r.musicSliderLevel(l.brightPill.Add(soff), l.brightTr.Add(soff), float64(mv.bright)/100, mv.drag == "bright", pal)
+	r.musicSliderLevel(l.brightPill.Add(soff), l.brightTr.Add(soff), mv.brightShown, mv.drag == "bright", pal)
 	// Where the song is.
 	bar := l.bar.Add(image.Pt(0, lift(1)))
 	if mv.hasPos && mv.pos.Dur > 0 {
