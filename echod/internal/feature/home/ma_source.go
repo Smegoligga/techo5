@@ -274,28 +274,44 @@ var maEntity struct {
 
 const maEntityEvery = 10 * time.Minute
 
+// knownMusicAssistantPlayer is musicAssistantPlayer, kept for maEntityEvery: finding it reads every
+// state Home Assistant has, which on the device is a good part of a second, and a tap on the heart
+// waited for it each time.
+func knownMusicAssistantPlayer() (string, error) {
+	maEntity.mu.Lock()
+	id, at := maEntity.id, maEntity.at
+	maEntity.mu.Unlock()
+	if id != "" && time.Since(at) <= maEntityEvery {
+		return id, nil
+	}
+	found, err := musicAssistantPlayer()
+	if err != nil || found == "" {
+		return found, err
+	}
+	maEntity.mu.Lock()
+	maEntity.id, maEntity.at = found, time.Now()
+	maEntity.mu.Unlock()
+	return found, nil
+}
+
+// forgetMusicAssistantPlayer drops the kept player, for one that has gone.
+func forgetMusicAssistantPlayer() {
+	maEntity.mu.Lock()
+	maEntity.id = ""
+	maEntity.mu.Unlock()
+}
+
 // maContent is what Music Assistant's entity for this device plays: its media_content_id and
 // media_title. ok is false when Home Assistant could not be asked or has no such entity. Tests put their
 // own in.
 var maContent = func() (contentID, title string, ok bool) {
-	maEntity.mu.Lock()
-	id := maEntity.id
-	if id == "" || time.Since(maEntity.at) > maEntityEvery {
-		maEntity.mu.Unlock()
-		found, err := musicAssistantPlayer()
-		if err != nil || found == "" {
-			return "", "", false
-		}
-		maEntity.mu.Lock()
-		maEntity.id, maEntity.at, id = found, time.Now(), found
+	id, err := knownMusicAssistantPlayer()
+	if err != nil || id == "" {
+		return "", "", false
 	}
-	maEntity.mu.Unlock()
-
 	st, err := hass.Get().State(id)
 	if err != nil {
-		maEntity.mu.Lock()
-		maEntity.id = "" // renamed or gone: found again next time
-		maEntity.mu.Unlock()
+		forgetMusicAssistantPlayer() // renamed or gone: found again next time
 		return "", "", false
 	}
 	contentID, _ = st.Attributes["media_content_id"].(string)

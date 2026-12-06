@@ -14,11 +14,14 @@ const emptiedAfter = 5 * time.Second
 
 // maState is Music Assistant's entity for this device as Home Assistant has it; a test puts its own in.
 var maState = func() (hass.State, bool) {
-	ma, err := musicAssistantPlayer()
+	ma, err := knownMusicAssistantPlayer()
 	if err != nil || ma == "" {
 		return hass.State{}, false
 	}
 	st, err := hass.Get().State(ma)
+	if err != nil {
+		forgetMusicAssistantPlayer()
+	}
 	return st, err == nil
 }
 

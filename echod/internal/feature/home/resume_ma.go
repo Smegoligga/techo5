@@ -34,7 +34,7 @@ func resumeMusicAssistant() {
 		resumeOverAPI()
 		return
 	}
-	ma, err := musicAssistantPlayer()
+	ma, err := knownMusicAssistantPlayer() // kept: play is pressed, and finding it reads every state
 	if err != nil || ma == "" {
 		slog.Warn("resume: no Music Assistant player found for this device", "err", err)
 		return
@@ -54,6 +54,7 @@ func resumeMusicAssistant() {
 func replayEnded(ma string) {
 	st, err := hass.Get().State(ma)
 	if err != nil {
+		forgetMusicAssistantPlayer() // gone or renamed: found afresh next time
 		return
 	}
 	uri := replayURI(st)

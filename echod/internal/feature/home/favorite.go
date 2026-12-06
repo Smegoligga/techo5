@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"sync"
 
 	"github.com/HuskerMinion/techo5/echod/internal/config"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/media"
@@ -21,14 +22,18 @@ func (f *Feature) FavoriteNow() error {
 		return favoriteOn(shownFollowed())
 	}
 	if _, _, _, held := media.Get().Held(); media.Get().Carried() || held {
-		ma, err := musicAssistantPlayer()
+		ma, err := knownMusicAssistantPlayer()
 		if err != nil {
 			return err
 		}
 		if ma == "" {
 			return errors.New("no Music Assistant player for this device")
 		}
-		return favoriteOn(ma)
+		if err := favoriteOn(ma); err != nil {
+			forgetMusicAssistantPlayer() // perhaps renamed: found afresh on the next try
+			return err
+		}
+		return nil
 	}
 	station := f.Radio().Now
 	if station == "" {
@@ -71,13 +76,37 @@ func favoriteOn(player string) error {
 	}
 	// The button's id is in the language Home Assistant named it in: favourite_current_song in British
 	// English, favorite_current_song in American.
-	button, err := hass.Get().Render("{{ device_entities(device_id('" + player + "')) | select('search', 'favou?rite_current_song') | list | first | default('') }}")
-	if err != nil {
-		return err
-	}
-	if !strings.HasPrefix(button, "button.") {
-		return errors.New("Music Assistant has no favorite button for " + player)
+	favButtons.Lock()
+	button := favButtons.of[player]
+	favButtons.Unlock()
+	if button == "" {
+		found, err := hass.Get().Render("{{ device_entities(device_id('" + player + "')) | select('search', 'favou?rite_current_song') | list | first | default('') }}")
+		if err != nil {
+			return err
+		}
+		if !strings.HasPrefix(found, "button.") {
+			return errors.New("Music Assistant has no favorite button for " + player)
+		}
+		button = found
 	}
 	slog.Info("favorite: Music Assistant track", "button", button)
-	return hass.Get().Call("button", "press", map[string]any{"entity_id": button})
+	err := hass.Get().Call("button", "press", map[string]any{"entity_id": button})
+	favButtons.Lock()
+	if favButtons.of == nil {
+		favButtons.of = map[string]string{}
+	}
+	if err != nil {
+		delete(favButtons.of, player) // perhaps renamed: asked afresh next time
+	} else {
+		favButtons.of[player] = button
+	}
+	favButtons.Unlock()
+	return err
+}
+
+// favButtons is each player's favorite button once found: asking Home Assistant for it took a round
+// trip on every press of the heart.
+var favButtons struct {
+	sync.Mutex
+	of map[string]string
 }
