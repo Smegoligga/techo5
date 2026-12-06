@@ -77,6 +77,11 @@ type out struct {
 	// level is the stream's own volume on top of gain, for a protocol whose server sets a client's
 	// volume without it being the device's (Snapcast); 1 for Sendspin, which moves the device's.
 	level float32
+	// skipping is a Next or Previous pressed here: what is queued is the track being left, so it goes
+	// quiet at once rather than playing on for the second or two the server takes to start the next.
+	// The next stream comes up from silence; a server that does nothing brings it back at skipUntil.
+	skipping  bool
+	skipUntil uint64
 
 	// pcm holds frames from base onward. played is where the card has got to, which is what decides
 	// whether a chunk is late — base only says what we happen to be holding. Frames leave from the
@@ -145,6 +150,11 @@ func (o *out) open(sampleRate, channels, bitDepth int) error {
 	o.mu.Lock()
 	o.ready = true
 	held := o.held
+	if o.skipping {
+		// The track skipped to: from silence, up over duckFrames, so it does not start with a click.
+		o.skipping = false
+		o.gain, o.target = 0, o.aim()
+	}
 	o.mu.Unlock()
 
 	// Not while stood down: a new stream/start without an end, during a cast, would take the speaker's
@@ -262,6 +272,11 @@ func (o *out) Render(from uint64, buf []int16) {
 		o.base = from
 	}
 
+	if o.skipping && from >= o.skipUntil {
+		// The server did not move on: the track carries on, heard again.
+		o.skipping = false
+		o.target = o.aim()
+	}
 	if o.held || !o.ready || from < o.base {
 		return
 	}
@@ -582,12 +597,31 @@ func (o *out) Resume() {
 	slog.Info("sendspin resume", "queued_ms", o.queuedMs())
 }
 
+// skipFor is how long a skip keeps the room quiet waiting for the next track before giving up on it.
+const skipFor = 3 * speaker.Rate
+
+// skip quietens what is queued at once (over duckFrames), for a Next or Previous asked of the server.
+func (o *out) skip() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.skipping, o.skipUntil = true, o.played+skipFor
+	o.target = o.aim()
+}
+
+// aim is the level frames are moving toward: silence while skipping, else full under any duck. Wants mu.
+func (o *out) aim() float32 {
+	if o.skipping {
+		return 0
+	}
+	return dbGain(o.duckDB + o.lowerDB)
+}
+
 // Duck always quietens, never pauses, whatever config.Media.OnTurn says: a hole in one room of a
 // whole-house stream is worse, and the canceller keeps a live reference.
 func (o *out) Duck(db int) {
 	o.mu.Lock()
 	o.duckDB = min(db, 0)
-	o.target = dbGain(o.duckDB + o.lowerDB)
+	o.target = o.aim()
 	o.mu.Unlock()
 }
 
@@ -595,7 +629,7 @@ func (o *out) Duck(db int) {
 func (o *out) Lower(db int) {
 	o.mu.Lock()
 	o.lowerDB = min(db, 0)
-	o.target = dbGain(o.duckDB + o.lowerDB)
+	o.target = o.aim()
 	o.mu.Unlock()
 }
 

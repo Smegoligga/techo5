@@ -660,7 +660,11 @@ func (s *session) asks(t media.Transport) {
 		// track is kept for the screen here: the page stays, and its button offers play.
 		media.Get().HoldRemote()
 		media.Get().RemoteState("paused")
-	case "play", "next", "previous":
+	case "next", "previous":
+		// The track being left goes quiet now: the server takes a second or two to start the next one,
+		// and until it does the room would play on from what is queued.
+		s.out.skip()
+	case "play":
 		// Nothing is said until the server says it: a play the server ignores used to leave the room
 		// and Home Assistant saying playing with no sound.
 	case "stop":

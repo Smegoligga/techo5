@@ -509,3 +509,32 @@ func TestASuddenStallIsOneSnap(t *testing.T) {
 		t.Fatalf("corrected %d frames, want about %d", o.corrected, -late)
 	}
 }
+
+// A skip asked here quietens the track being left at once, and the next stream comes up from silence;
+// a server that ignores it has the track heard again once skipFor has passed.
+func TestASkipGoesQuietAtOnce(t *testing.T) {
+	o := anchored(t)
+	o.write(microsFor(0), tone(2*duckFrames, 10000))
+	o.skip()
+	buf := rendered(o, 1000, 2*duckFrames)
+	if first, last := buf[0], buf[len(buf)-1]; first < 9000 || last != 0 {
+		t.Errorf("skipping: first frame %d, last %d; want a ramp from full to silence", first, last)
+	}
+	// The next stream opens: it starts from silence and comes up. (Held, so no speaker is attached.)
+	o.held = true
+	if err := o.open(speaker.Rate, speaker.Channels, speaker.Bits); err != nil {
+		t.Fatal(err)
+	}
+	if o.skipping || o.gain != 0 || o.target != 1 {
+		t.Errorf("after the next stream opens: skipping %v, gain %v, target %v", o.skipping, o.gain, o.target)
+	}
+}
+
+func TestASkipTheServerIgnoresComesBack(t *testing.T) {
+	o := anchored(t)
+	o.skip()
+	o.Render(1000+skipFor+1, make([]int16, 8))
+	if o.skipping || o.target != 1 {
+		t.Errorf("a skip that never came: skipping %v, target %v", o.skipping, o.target)
+	}
+}
