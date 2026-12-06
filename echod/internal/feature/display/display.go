@@ -3613,6 +3613,9 @@ func (d *Display) frame() (next time.Duration) {
 		d.deckDrawn = ""
 		defer func() { next = min(next, pageMoveFrame) }()
 	}
+	if d.r.captionsEntering(now) {
+		defer func() { next = min(next, pageMoveFrame) }()
+	}
 	if light, _ := cueOver(s); light && cueLit(s.cue) {
 		// The cue's light breathes and runs over whatever page is up; a page that moves faster (a
 		// photo changing, rain falling) keeps its own pace.

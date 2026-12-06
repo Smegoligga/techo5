@@ -8,6 +8,7 @@ import (
 	"image/draw"
 	"math"
 	"slices"
+	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/phone"
 	"github.com/HuskerMinion/techo5/echod/pkg/addonapi"
@@ -208,17 +209,48 @@ func (r *renderer) captions(s scene, text string, ink color.RGBA) {
 		// Darker at night: red words over the red clock's digits are hard to tell apart.
 		under = fadeTo(black255, 0.94)
 	}
-	r.fillRound(card, float64(r.s(20)), under)
+	// Fresh captions rise a little into place as they fade in; changing words on captions already up
+	// do not move them.
+	if !r.captionsHad || r.captionsFrom.IsZero() {
+		r.captionsFrom = s.now
+	}
+	k := r.captionsIn(s.now)
 	r.setCaptionsAt(strip)
-	onPhoto(func() {
-		rtl := isRTLText(text)
-		c := cueColor(s, ink)
-		y := top + r.s(36)
-		for _, l := range lines {
-			r.text(r.small, l, r.lineStartXDir(r.small, l, rtl), y, c)
-			y += lineH
-		}
+	r.appearIn(card.Inset(-r.s(2)).Union(strip), k, -r.s(captionsRise), func() {
+		r.fillRound(card, float64(r.s(20)), under)
+		onPhoto(func() {
+			rtl := isRTLText(text)
+			c := cueColor(s, ink)
+			y := top + r.s(36)
+			for _, l := range lines {
+				r.text(r.small, l, r.lineStartXDir(r.small, l, rtl), y, c)
+				y += lineH
+			}
+		})
 	})
+}
+
+// captionsEnter is how long fresh captions take to come in, and captionsRise how far they rise
+// while they do, unscaled.
+const (
+	captionsEnter = 180 * time.Millisecond
+	captionsRise  = 14
+)
+
+// captionsIn is how far in the captions now up are, 0 to 1.
+func (r *renderer) captionsIn(now time.Time) float64 {
+	if r.captionsFrom.IsZero() || sheetEnter <= 0 { // tests draw everything whole (sheet_anim_test.go)
+		return 1
+	}
+	return easeOut(float64(now.Sub(r.captionsFrom)) / float64(captionsEnter))
+}
+
+// captionsEntering is whether captions drawn in the last frame are still coming in, for the pace.
+func (r *renderer) captionsEntering(now time.Time) bool {
+	r.zmu.Lock()
+	up := !r.captionsAt.Empty()
+	r.zmu.Unlock()
+	return up && r.captionsIn(now) < 1
 }
 
 // captionsPack draws captions styled by a turn2 pack laid over Cue and captions: its heading, font,

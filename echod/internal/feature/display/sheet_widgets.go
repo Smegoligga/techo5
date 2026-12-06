@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/lib/fonts"
 	"golang.org/x/image/font"
@@ -92,6 +93,10 @@ type paint struct {
 	// captionsAt is where a cue turn's captions were drawn in the frame last drawn, under zmu: empty
 	// while there are none (turn_cue.go).
 	captionsAt image.Rectangle
+	// captionsHad is whether the frame before this one had captions, and captionsFrom when the
+	// captions now up first came: they rise into place over captionsEnter (render_cue.go).
+	captionsHad  bool
+	captionsFrom time.Time
 
 	// sNum and sDen scale this screen's fixed sizes against the panel the layout was drawn for. The
 	// Echo Show 5 is that panel and stays 1:1; the Show 8 is 4:3 of it across.
