@@ -141,6 +141,20 @@ func TestTheMusicPanelPreviews(t *testing.T) {
 			setLyricsLook(k, lyricsDefaults[k])
 		}
 	}
+	// The sheet halfway in.
+	sheetEnter = 200 * time.Millisecond
+	musicUI.Lock()
+	musicUI.panelLook = true
+	musicUI.Unlock()
+	sheetShow("music-look", time.Now().Add(-time.Hour))
+	sheetAnim.Lock()
+	sheetAnim.opened["music-look"] = time.Now().Add(-70 * time.Millisecond)
+	sheetAnim.drawn["music-look"] = time.Now()
+	sheetAnim.Unlock()
+	rh := newRenderer(image.NewRGBA(image.Rect(0, 0, showWide, showHigh)))
+	musicDraw(rh, musicScene(now, mv))
+	savePreview(t, dir, "music-settings-coming", rh.dst)
+	sheetEnter = 0
 	musicUI.Lock()
 	musicUI.panelLook = false
 	musicUI.Unlock()

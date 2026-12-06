@@ -226,7 +226,7 @@ func musicNext(s scene) time.Duration {
 		return lyricsNext(mv, s.now)
 	case mv.drag != "":
 		return 50 * time.Millisecond
-	case mv.gliding:
+	case mv.gliding, sheetsMoving(s.now):
 		return 33 * time.Millisecond
 	case musicFavMoving(s.now), musicToggleMoving(s.now):
 		return 33 * time.Millisecond
@@ -698,7 +698,7 @@ func musicPageKey(s scene, mv musicView) string {
 	return fmt.Sprintf("%s|%s|%s|%s|%p|%v%v|%v%s%v|%s|%v%v%v|%s|%s|%s|%v", rd.Title, rd.Artist, rd.Now, rd.Chosen, rd.Thumb,
 		mv.playing, mv.paused, mv.shuffle, mv.repeat, mv.modeKnown, musicSleepLeft(mv.sleepLeft), mv.faved, mv.queue, mv.library,
 		musicVolIcon(mv), s.now.Format("15:04"), screenFont(), config.Get().Screen.Auto) + musicFavKey(s.now) +
-		fmt.Sprintf("|skip:%.3f|%s|%v|pop:%.3f", musicSkip(s.now, rd.Title), currentLyricsLook()["buttons"], musicSheetOpen(), musicTogglePopAt(s.now))
+		fmt.Sprintf("|skip:%.3f|%s|%v|pop:%.3f", musicSkip(s.now, rd.Title), currentLyricsLook()["buttons"], musicSheetOpen(), musicTogglePopAt(s.now)) + sheetMoveKey(s.now)
 }
 
 // musicFavKey is the heart's part of the kept page's key: its state, and while it pops, shakes or

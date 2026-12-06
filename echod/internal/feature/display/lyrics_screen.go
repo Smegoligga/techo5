@@ -275,6 +275,9 @@ func lyricsNext(mv musicView, now time.Time) time.Duration {
 	if now.Sub(v.opened) < musicEnter {
 		return 33 * time.Millisecond
 	}
+	if sheetsMoving(now) {
+		return 33 * time.Millisecond
+	}
 	if v.settings || !v.hasPos || len(v.lines) == 0 || mv.paused || !mv.playing {
 		return time.Second
 	}
@@ -939,6 +942,15 @@ func (r *renderer) lyricsSettingsDraw(v *lyricsView, accent, ink color.RGBA, pal
 // choices: the words' look and the music panel's alike. Its zones are kind's: "panel" for the sheet,
 // "set:<id>:<choice>" for a choice.
 func (r *renderer) settingsSheet(area image.Rectangle, rows []lyricsSetting, cols int, look lyricsLook, kind string, accent, ink color.RGBA, pal musicPalette) []customZone {
+	var zones []customZone
+	r.appearIn(area, sheetShow(kind, time.Now()), r.s(sheetDrop), func() {
+		zones = r.settingsSheetBody(area, rows, cols, look, kind, accent, ink, pal)
+	})
+	return zones
+}
+
+// settingsSheetBody draws the sheet whole, in place.
+func (r *renderer) settingsSheetBody(area image.Rectangle, rows []lyricsSetting, cols int, look lyricsLook, kind string, accent, ink color.RGBA, pal musicPalette) []customZone {
 	var zones []customZone
 	r.fillRound(area, float64(r.s(22)), fadeTo(black255, 0.9))
 	// Taps on the sheet that miss a choice are the sheet's, not the page's under it.
