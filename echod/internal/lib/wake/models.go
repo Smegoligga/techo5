@@ -67,6 +67,11 @@ type Model struct {
 	// Retired is whether this file is an earlier image's word that is no longer offered for new choices
 	// (image.go): kept only while the device already has it chosen.
 	Retired bool
+
+	// Suggested is the cutoff the model's author recommends (probability_cutoff), 0 when it names none.
+	// A word's threshold is the user's, from Home Assistant; this is only for words with no setting of
+	// their own (detect's extra wake words), which take it when it is the stricter.
+	Suggested float64
 }
 
 // manifest is the JSON that ships beside a model, as Home Assistant serves it from
@@ -80,8 +85,9 @@ type manifest struct {
 	TrainedLanguages []string `json:"trained_languages"`
 
 	Micro struct {
-		SlidingWindowSize int `json:"sliding_window_size"`
-		FeatureStepSize   int `json:"feature_step_size"`
+		SlidingWindowSize int     `json:"sliding_window_size"`
+		FeatureStepSize   int     `json:"feature_step_size"`
+		ProbabilityCutoff float64 `json:"probability_cutoff,omitempty"`
 	} `json:"micro"`
 
 	// Uploaded marks a manifest the setup page wrote for a model sent from it. It is ours, not part
@@ -212,8 +218,11 @@ func load(dir, id string) Model {
 	}
 	m.Retired = !m.Uploaded && !m.FromHomeAssistant && isRetired(hash)
 
-	// Window and step describe the model. probability_cutoff is deliberately ignored: the
-	// threshold is the user's, set from Home Assistant.
+	// Window and step describe the model. probability_cutoff is not the threshold: that is the user's,
+	// set from Home Assistant. It is kept as the author's suggestion (Suggested).
+	if c := man.Micro.ProbabilityCutoff; c > 0 && c < 1 {
+		m.Suggested = c
+	}
 	if man.Micro.SlidingWindowSize > 0 {
 		m.Config.SlidingWindowSize = man.Micro.SlidingWindowSize
 	}

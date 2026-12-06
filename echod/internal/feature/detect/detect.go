@@ -236,9 +236,11 @@ func newDetect() *Detect {
 		return slackFor(slot, mic.Get().Canceling(), onCall, ring.IsSounding())
 	}
 	e.Threshold = func(slot int) float64 {
-		// An extra wake word is judged as the first slot's word, whose assistant it opens.
+		// An extra wake word is judged as the first slot's word, whose assistant it opens, but never
+		// below what its own model asks (extraCutoffs).
+		least := extraCutoff(slot)
 		slot = assistantSlot(slot)
-		return thresholdWithPlayback(slot, base, config.Get().Wake.Stop.Threshold, slack(slot), wakeword.PlayingThreshold)
+		return max(least, thresholdWithPlayback(slot, base, config.Get().Wake.Stop.Threshold, slack(slot), wakeword.PlayingThreshold))
 	}
 	// While the speaker's allowance is off its threshold, the stop word's near misses are logged from
 	// under its cutoff, rather than from NearMiss, which is where its cutoff then sits (stop.go). The

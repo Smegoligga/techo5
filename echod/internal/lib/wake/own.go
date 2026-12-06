@@ -62,8 +62,9 @@ type ownManifest struct {
 	WakeWord         string   `json:"wake_word"`
 	TrainedLanguages []string `json:"trained_languages"`
 	Micro            *struct {
-		SlidingWindowSize int `json:"sliding_window_size"`
-		FeatureStepSize   int `json:"feature_step_size"`
+		SlidingWindowSize int     `json:"sliding_window_size"`
+		FeatureStepSize   int     `json:"feature_step_size"`
+		ProbabilityCutoff float64 `json:"probability_cutoff"`
 	} `json:"micro"`
 }
 
@@ -134,7 +135,12 @@ func CheckOwn(manifestJSON, model []byte) (Model, error) {
 		return Model{}, err
 	}
 
+	suggested := 0.0
+	if c := man.Micro.ProbabilityCutoff; c > 0 && c < 1 {
+		suggested = c
+	}
 	return Model{
+		Suggested: suggested,
 		ID:        OwnID(phrase),
 		Phrase:    phrase,
 		Languages: slices.Clone(langs),
@@ -477,6 +483,7 @@ func (l *Library) AddOwn(manifestJSON, model []byte, listening func(id string) b
 	}
 	man.Micro.SlidingWindowSize = m.Config.SlidingWindowSize
 	man.Micro.FeatureStepSize = m.Config.FeaturesStepMs
+	man.Micro.ProbabilityCutoff = m.Suggested
 	config, err := json.MarshalIndent(man, "", "  ")
 	if err != nil {
 		return Model{}, err

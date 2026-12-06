@@ -46,6 +46,12 @@ func TestAWakeWordFromTheSetupPage(t *testing.T) {
 	if m.ID != "hey_computer" || m.Phrase != "Hey Computer" || !m.Uploaded || m.Kind != KindMicroWakeWord {
 		t.Errorf("kept as %+v", m)
 	}
+	if m.Suggested != 0.97 {
+		t.Errorf("the author's cutoff came out as %v, want 0.97", m.Suggested)
+	}
+	if kept, ok := Find(l.Ours(), "hey_computer"); !ok || kept.Suggested != 0.97 {
+		t.Errorf("kept with the author's cutoff %v (%v), want 0.97", kept.Suggested, ok)
+	}
 	if m.Path != filepath.Join(dir, "hey_computer.tflite") {
 		t.Errorf("the model is at %s", m.Path)
 	}

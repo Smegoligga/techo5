@@ -3,6 +3,7 @@ package detect
 import (
 	"fmt"
 	"log/slog"
+	"math"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -40,6 +41,20 @@ func assistantSlot(slot int) int {
 		return 0
 	}
 	return slot
+}
+
+// extraCutoffs are the extra words' own least cutoffs, as float64 bits: the cutoff their models'
+// authors suggest. An extra word has no sensitivity setting of its own and is judged as the first
+// slot's word is, whose cutoff suits that word; the stricter of the two stands, so a word tuned to want
+// more ("Alexa" 0.9, "Hey Jarvis" 0.97) does not wake on conversation at the first slot's 0.85.
+var extraCutoffs [ExtraSlots]atomic.Uint64
+
+// extraCutoff is the least cutoff for slot, 0 for a slot that is not an extra word's or names none.
+func extraCutoff(slot int) float64 {
+	if !isExtraSlot(slot) {
+		return 0
+	}
+	return math.Float64frombits(extraCutoffs[slot-ExtraSlot].Load())
 }
 
 // extraWords are the extra wake words' selects and what they have loaded.
@@ -194,6 +209,9 @@ func (x *extraWords) follow() {
 			why = "chosen twice"
 		}
 		have, loaded := x.d.engine.Loaded(slot)
+		if why == "" {
+			extraCutoffs[i].Store(math.Float64bits(m.Suggested))
+		}
 		if why != "" {
 			if loaded {
 				x.d.engine.Clear(slot)
