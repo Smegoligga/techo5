@@ -176,9 +176,9 @@ func (r *renderer) voicePlayPill(s scene) {
 	k := v.show
 	padX, h := r.s(22), r.s(58)
 	if v.sub != "" {
-		h = r.s(78)
+		h = r.s(86)
 	}
-	icon := r.s(30)
+	icon := r.s(34)
 	maxW := r.w - r.s(60)
 	line := r.clipTo(r.small, v.line, maxW-padX*2-icon-r.s(14))
 	sub := ""
@@ -217,15 +217,15 @@ func (r *renderer) voicePlayPill(s scene) {
 			r.disc(px, py, r.s(3), fadeTo(accent, k*(1-0.8*lit)))
 		}
 	} else {
-		r.mdiIconIn(v.icon, image.Rect(cx-icon/2, cy-icon/2, cx+icon/2, cy+icon/2), 26, accent)
+		r.mdiIconIn(v.icon, image.Rect(cx-icon/2, cy-icon/2, cx+icon/2, cy+icon/2), 34, accent)
 	}
 	tx := x + padX + icon + r.s(14)
 	if sub == "" {
 		r.text(r.small, line, tx, cy+r.s(9), ink)
 		return
 	}
-	r.text(r.small, line, tx, cy-r.s(4), ink)
-	r.text(r.micro, sub, tx, cy+r.s(22), fadeTo(white255, 0.7*k))
+	r.text(r.small, line, tx, cy-r.s(2), ink)
+	r.text(r.micro, sub, tx, cy+r.s(26), fadeTo(white255, 0.7*k))
 }
 
 // resumeOfferNow is the pill after a restart whose music was paused to ask first (media.OfferResume):

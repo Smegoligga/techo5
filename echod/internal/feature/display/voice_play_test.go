@@ -39,6 +39,7 @@ func TestTheVoicePlayPillPreviews(t *testing.T) {
 		{"pill-finding", voicePlayView{line: tr("voice_play_finding") + " " + quoted("vicoden by one and only"), show: 1, since: 300 * time.Millisecond}},
 		{"pill-starting", voicePlayView{line: tr("voice_play_starting") + " VICODIN · 1nonly", show: 1, since: 2 * time.Second}},
 		{"pill-slow", voicePlayView{line: tr("voice_play_starting") + " VICODIN · 1nonly", sub: tr("voice_play_slow"), show: 1, since: 9 * time.Second}},
+		{"pill-resume", voicePlayView{icon: "play-circle-outline", line: tr("resume_offer") + " · SOUL TRAPPED", sub: tr("resume_offer_tap"), show: 1, since: 2 * time.Second}},
 		{"pill-rising", voicePlayView{line: tr("voice_play_starting") + " VICODIN · 1nonly", show: 0.5, since: 100 * time.Millisecond}},
 	} {
 		r := newRenderer(image.NewRGBA(image.Rect(0, 0, showWide, showHigh)))
