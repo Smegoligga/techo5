@@ -2002,8 +2002,16 @@ func (d *Display) gesture(g touch.Gesture) {
 		// From the bottom edge of the clock it is the deck, once there is one; anywhere else, and on the
 		// pages the clock's swipes also reach (now playing, the weather), it is the volume, while Swipe for
 		// volume is on.
-		if d.fromBottomEdge(g.Y) && d.onClock() && (d.openDeck() || d.openCustom("")) {
-			return
+		// The music panel (music_screen.go) has it while something plays, and over the clock when there
+		// is no deck.
+		if d.fromBottomEdge(g.Y) {
+			playing, _ := media.Get().ScreenState()
+			if d.onClock() && !playing && d.openDeck() {
+				return
+			}
+			if d.openCustom("music") {
+				return
+			}
 		}
 		d.pageSwipeVolume(+1)
 	case touch.SwipeDown:
