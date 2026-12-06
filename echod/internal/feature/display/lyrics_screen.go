@@ -70,17 +70,81 @@ type lyricsSetting struct {
 	opts      [][2]string
 }
 
+// lyricsSettings are the settings' rows: their words are translation keys, read as the page is drawn
+// (lyricsWord); a size's letters are themselves.
 var lyricsSettings = []lyricsSetting{
-	{"style", "Fill", [][2]string{{"word", "Word"}, {"line", "Line"}, {"glow", "Glow"}}},
-	{"size", "Size", [][2]string{{"s", "S"}, {"m", "M"}, {"l", "L"}, {"xl", "XL"}}},
-	{"align", "Align", [][2]string{{"left", "Left"}, {"center", "Center"}}},
-	{"motion", "Motion", [][2]string{{"smooth", "Smooth"}, {"bounce", "Bounce"}, {"off", "Off"}}},
-	{"offset", "Timing", nil},
-	{"color", "Colour", [][2]string{{"cover", "Cover"}, {"amber", "Amber"}, {"white", "White"}, {"pink", "Pink"}, {"cyan", "Cyan"}}},
-	{"ground", "Background", [][2]string{{"cover", "Cover"}, {"dark", "Dark"}, {"black", "Black"}}},
-	{"others", "Other lines", [][2]string{{"dim", "Dim"}, {"faint", "Faint"}, {"off", "Hidden"}}},
-	{"pace", "Frame rate", [][2]string{{"smooth", "Smooth"}, {"balanced", "Normal"}, {"saver", "Saver"}}},
-	{"auto", "Open with panel", [][2]string{{"on", "On"}, {"off", "Off"}}},
+	{"style", "lyrics_fill", [][2]string{{"word", "lyrics_word"}, {"line", "lyrics_line"}, {"glow", "lyrics_glow"}}},
+	{"size", "lyrics_size", [][2]string{{"s", "S"}, {"m", "M"}, {"l", "L"}, {"xl", "XL"}}},
+	{"align", "lyrics_align", [][2]string{{"left", "lyrics_left"}, {"center", "lyrics_center"}}},
+	{"motion", "lyrics_motion", [][2]string{{"smooth", "lyrics_smooth"}, {"bounce", "lyrics_bounce"}, {"off", "ui_off"}}},
+	{"offset", "lyrics_timing", nil},
+	{"color", "lyrics_colour", [][2]string{{"cover", "lyrics_cover"}, {"amber", ""}, {"white", ""}, {"pink", ""}, {"cyan", ""}}},
+	{"ground", "lyrics_background", [][2]string{{"cover", "lyrics_cover"}, {"dark", "lyrics_dark"}, {"black", "lyrics_black"}}},
+	{"others", "lyrics_other_lines", [][2]string{{"dim", "lyrics_dim"}, {"faint", "lyrics_faint"}, {"off", "lyrics_hidden"}}},
+	{"pace", "lyrics_frame_rate", [][2]string{{"smooth", "lyrics_smooth"}, {"balanced", "lyrics_normal"}, {"saver", "lyrics_saver"}}},
+	{"auto", "lyrics_with_panel", [][2]string{{"on", "ui_on"}, {"off", "ui_off"}}},
+}
+
+// lyricsWord is a setting's word in the screen's language: a key translated, a size's letters as
+// they are.
+func lyricsWord(k string) string {
+	switch k {
+	case "lyrics_align":
+		return tr("lyrics_align")
+	case "lyrics_background":
+		return tr("lyrics_background")
+	case "lyrics_black":
+		return tr("lyrics_black")
+	case "lyrics_bounce":
+		return tr("lyrics_bounce")
+	case "lyrics_center":
+		return tr("lyrics_center")
+	case "lyrics_colour":
+		return tr("lyrics_colour")
+	case "lyrics_cover":
+		return tr("lyrics_cover")
+	case "lyrics_dark":
+		return tr("lyrics_dark")
+	case "lyrics_dim":
+		return tr("lyrics_dim")
+	case "lyrics_faint":
+		return tr("lyrics_faint")
+	case "lyrics_fill":
+		return tr("lyrics_fill")
+	case "lyrics_frame_rate":
+		return tr("lyrics_frame_rate")
+	case "lyrics_glow":
+		return tr("lyrics_glow")
+	case "lyrics_hidden":
+		return tr("lyrics_hidden")
+	case "lyrics_left":
+		return tr("lyrics_left")
+	case "lyrics_line":
+		return tr("lyrics_line")
+	case "lyrics_motion":
+		return tr("lyrics_motion")
+	case "lyrics_normal":
+		return tr("lyrics_normal")
+	case "lyrics_other_lines":
+		return tr("lyrics_other_lines")
+	case "lyrics_saver":
+		return tr("lyrics_saver")
+	case "lyrics_size":
+		return tr("lyrics_size")
+	case "lyrics_smooth":
+		return tr("lyrics_smooth")
+	case "lyrics_timing":
+		return tr("lyrics_timing")
+	case "lyrics_with_panel":
+		return tr("lyrics_with_panel")
+	case "lyrics_word":
+		return tr("lyrics_word")
+	case "ui_off":
+		return tr("ui_off")
+	case "ui_on":
+		return tr("ui_on")
+	}
+	return k
 }
 
 // lyricsOffsetStep is what a tap on the timing's minus or plus moves the words by; lyricsOffsetMax
@@ -439,14 +503,14 @@ func (r *renderer) lyricsDraw(s scene, mv musicView) []customZone {
 	note := ""
 	switch {
 	case !v.on:
-		note = "Lyrics are off. Tap to turn them on (the song's title and artist go to LRCLIB)."
+		note = tr("lyrics_are_off")
 		zones = append(zones, customZone{r: image.Rect(0, top, r.w, r.h), kind: "lyrics", id: "enable"})
 	case mv.rd.Title == "":
 		note = tr("ui_nothing_playing")
 	case !v.known:
-		note = "Finding the words…"
+		note = tr("lyrics_finding")
 	case len(v.lines) == 0:
-		note = "No timed words for this song."
+		note = tr("lyrics_none")
 	}
 	// Once the page has settled on a line, all of it but that line is kept, and until the next line a
 	// frame is a copy and the one line: the words fill several times a second on a busy two-core Show.
@@ -764,13 +828,13 @@ func (r *renderer) lyricsSettingsDraw(v *lyricsView, accent, ink color.RGBA, pal
 		col, row := i/per, i%per
 		x := area.Min.X + r.s(20) + col*(colW+r.s(20))
 		y := area.Min.Y + r.s(8) + row*rowH
-		r.text(r.micro, st.label, x+r.s(4), y+r.s(20), pal.quiet)
+		r.text(r.micro, lyricsWord(st.label), x+r.s(4), y+r.s(20), pal.quiet)
 		cy := y + r.s(28)
 		if st.id == "offset" {
 			ms, _ := strconv.Atoi(v.look["offset"])
 			label := fmt.Sprintf("%+.1f s", float64(ms)/1000)
 			if ms == 0 {
-				label = "In time"
+				label = tr("lyrics_in_time")
 			}
 			bw := r.s(64)
 			minus := image.Rect(x, cy, x+bw, cy+chipH)
@@ -815,11 +879,13 @@ func (r *renderer) lyricsSettingsDraw(v *lyricsView, accent, ink color.RGBA, pal
 					r.mdiIconIn("image", image.Rect(cx-r.s(9), cy-r.s(9), cx+r.s(9), cy+r.s(9)), 14, color.RGBA{18, 18, 22, 255})
 				}
 			} else {
+				word := lyricsWord(o[1])
 				face := r.small
-				if r.width(face, o[1]) > cw-r.s(12) {
+				if r.width(face, word) > cw-r.s(12) {
 					face = r.micro
 				}
-				r.text(face, o[1], b.Min.X+(cw-r.width(face, o[1]))/2, b.Min.Y+chipH/2+r.s(8), fg)
+				word = r.clipTo(face, word, cw-r.s(10))
+				r.text(face, word, b.Min.X+(cw-r.width(face, word))/2, b.Min.Y+chipH/2+r.s(8), fg)
 			}
 			zones = append(zones, customZone{r: b, kind: "lyrics", id: "set:" + st.id + ":" + o[0]})
 		}
