@@ -317,3 +317,35 @@ func countDiff(a, b *image.RGBA) int {
 	}
 	return n
 }
+
+// A new song's look comes in over the last one's: part way through, the screen is neither the old
+// song's nor the new one's; once it has come in, it is the new one's alone.
+func TestANewSongComesInOverTheLast(t *testing.T) {
+	start := time.Date(2026, 12, 6, 23, 40, 0, 0, time.Local)
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, showWide, showHigh)))
+	mv := testMusicView(start)
+	mv.opened = start.Add(-time.Hour)
+	musicDraw(r, musicScene(start, mv))
+	before := image.NewRGBA(r.dst.Rect)
+	copy(before.Pix, r.dst.Pix)
+
+	next := mv
+	next.rd.Title, next.rd.Thumb = "Another Song", solidCanvas(color.RGBA{20, 160, 90, 255}).SubImage(image.Rect(0, 0, 240, 240)).(*image.RGBA)
+	at := start.Add(time.Second)
+	musicDraw(r, musicScene(at, next))
+	if musicNext(musicScene(at, next)) > 40*time.Millisecond {
+		t.Error("the change is not drawn smoothly")
+	}
+	musicDraw(r, musicScene(at.Add(musicSongChange/3), next))
+	mid := image.NewRGBA(r.dst.Rect)
+	copy(mid.Pix, r.dst.Pix)
+	musicDraw(r, musicScene(at.Add(2*musicSongChange), next))
+	whole := newRenderer(image.NewRGBA(image.Rect(0, 0, showWide, showHigh)))
+	musicDraw(whole, musicScene(at.Add(2*musicSongChange), next))
+	if countDiff(mid, before) == 0 || countDiff(mid, r.dst) == 0 {
+		t.Error("part way through, the screen is one song's or the other's")
+	}
+	if d := countDiff(r.dst, whole.dst); d != 0 {
+		t.Errorf("after the change %d pixels still differ from the new song's page", d)
+	}
+}

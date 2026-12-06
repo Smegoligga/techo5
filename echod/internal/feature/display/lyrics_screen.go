@@ -420,7 +420,7 @@ const lyricsHeader = 64
 
 func (r *renderer) lyricsDraw(s scene, mv musicView) []customZone {
 	v := mv.lyrics
-	art := r.musicArtFor(mv.rd)
+	art := r.musicArtFor(mv.rd, s.now)
 	pal := art.pal
 	switch v.look["ground"] {
 	case "dark":

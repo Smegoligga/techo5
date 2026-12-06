@@ -143,7 +143,7 @@ func musicFill(d *Display, v *customView) {
 func musicNext(s scene) time.Duration {
 	mv, _ := s.custom.data.(musicView)
 	switch {
-	case s.now.Sub(mv.opened) < musicEnter:
+	case s.now.Sub(mv.opened) < musicEnter, s.now.Sub(musicChangedAt) < musicSongChange:
 		return 33 * time.Millisecond
 	case mv.lyrics != nil:
 		return lyricsNext(mv, s.now)
@@ -245,13 +245,31 @@ type musicArt struct {
 	pal    musicPalette
 	ground *image.RGBA
 	cover  *image.RGBA
+
+	// The song before, while the new one's look comes in over it (musicSongChange).
+	was     *musicArt
+	changed time.Time
+	blend   *image.RGBA // the ground part way from the song before's to this one's
 }
 
-func (r *renderer) musicArtFor(rd home.Radio) *musicArt {
+// musicSongChange is how long a new song's cover and colours take to come in over the last one's.
+const musicSongChange = 450 * time.Millisecond
+
+// musicChangedAt is when the panel's song last changed, for its pace (musicNext).
+var musicChangedAt time.Time
+
+func (r *renderer) musicArtFor(rd home.Radio, now time.Time) *musicArt {
 	c := customCache(r, "music-art", func() *musicArt { return &musicArt{} })
 	key := fmt.Sprintf("%s\x00%s\x00%p\x00%dx%d", rd.Title, rd.Artist, rd.Thumb, r.w, r.h)
 	if c.key == key {
 		return c
+	}
+	if c.key != "" && c.ground != nil {
+		// A new song: the last one's look is kept to fade from.
+		old := *c
+		old.was, old.blend = nil, nil
+		c.was, c.changed = &old, now
+		musicChangedAt = c.changed
 	}
 	c.key = key
 	c.pal = musicPalette{
@@ -279,6 +297,31 @@ func (r *renderer) musicArtFor(rd home.Radio) *musicArt {
 	side := r.s(240)
 	c.cover = roundedCopy(rd.Thumb, side, float64(r.s(18)))
 	return c
+}
+
+// changing is how far the new song's look has come in over the last one's, while it is coming in.
+func (a *musicArt) changing(now time.Time) (float64, bool) {
+	if a.was == nil || a.was.ground == nil || a.changed.IsZero() {
+		return 1, false
+	}
+	t := float64(now.Sub(a.changed)) / float64(musicSongChange)
+	if t >= 1 || t < 0 {
+		a.was, a.blend = nil, nil
+		return 1, false
+	}
+	return easeOut(t), true
+}
+
+// coverAt lays a cover (its corners already rounded) in b at alpha a.
+func (r *renderer) coverAt(cover *image.RGBA, b image.Rectangle, a float64) {
+	if a >= 1 {
+		draw.Draw(r.dst, b, cover, image.Point{}, draw.Over)
+		return
+	}
+	if a <= 0 {
+		return
+	}
+	draw.DrawMask(r.dst, b, cover, image.Point{}, image.NewUniform(color.Alpha{uint8(255 * a)}), image.Point{}, draw.Over)
 }
 
 // coverGrid is the average colour of each quarter of a picture: top left, top right, bottom left,
@@ -478,7 +521,7 @@ func musicDraw(r *renderer, s scene) []customZone {
 	if mv.lyrics != nil {
 		return r.lyricsDraw(s, mv)
 	}
-	art := r.musicArtFor(mv.rd)
+	art := r.musicArtFor(mv.rd, s.now)
 	pal := art.pal
 	l := r.musicLayout()
 
@@ -493,7 +536,7 @@ func musicDraw(r *renderer, s scene) []customZone {
 	// changes: the frames a playing song asks for then cost a copy and the bar.
 	keep := customCache(r, "music-page", func() *musicKept { return &musicKept{} })
 	key := ""
-	if t >= 1.3 && !r.press.on {
+	if _, changing := art.changing(s.now); t >= 1.3 && !r.press.on && !changing {
 		key = musicPageKey(s, mv)
 	}
 	var zones []customZone
@@ -553,7 +596,20 @@ func musicPageKey(s scene, mv musicView) string {
 // musicPage draws the panel but for what moves, and returns its zones.
 func (r *renderer) musicPage(s scene, mv musicView, art *musicArt, l musicLayout, lift func(int) int) []customZone {
 	pal := art.pal
-	draw.Draw(r.dst, r.dst.Rect, art.ground, image.Point{}, draw.Src)
+	k, changing := art.changing(s.now)
+	if changing {
+		// The colours blend from the song before's to this one's, the accent with them.
+		if art.blend == nil || art.blend.Rect != art.ground.Rect {
+			art.blend = image.NewRGBA(art.ground.Rect)
+		}
+		copy(art.blend.Pix, art.ground.Pix)
+		blendShifted(art.blend, art.was.ground, k, 0, 0)
+		draw.Draw(r.dst, r.dst.Rect, art.blend, image.Point{}, draw.Src)
+		pal.accent = lerp(art.was.pal.accent, pal.accent, k)
+		pal.ground = lerp(art.was.pal.ground, pal.ground, k)
+	} else {
+		draw.Draw(r.dst, r.dst.Rect, art.ground, image.Point{}, draw.Src)
+	}
 	summary := tr("ui_nothing_playing")
 	if mv.rd.Title != "" || mv.rd.Now != "" {
 		summary = mv.rd.Now
@@ -567,8 +623,16 @@ func (r *renderer) musicPage(s scene, mv musicView, art *musicArt, l musicLayout
 	cov := l.cover.Add(image.Pt(0, lift(0)))
 	shadow := cov.Add(image.Pt(0, r.s(8))).Inset(-r.s(4))
 	r.fillRound(shadow, float64(r.s(24)), fadeTo(black255, 0.27))
+	if changing && art.was.cover != nil {
+		// The last cover fades as the new one slides in over it from the right.
+		r.coverAt(art.was.cover, cov, 1-k)
+	}
 	if art.cover != nil {
-		draw.Draw(r.dst, cov, art.cover, image.Point{}, draw.Over)
+		in := cov
+		if changing {
+			in = cov.Add(image.Pt(int(float64(r.s(28))*(1-k)), 0))
+		}
+		r.coverAt(art.cover, in, k)
 	} else {
 		r.fillRound(cov, float64(r.s(18)), shift(pal.ground, 18))
 		r.mdiIconIn("music-note", cov, 96, pal.quiet)
