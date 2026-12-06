@@ -184,6 +184,9 @@ func (d *Detect) Entities() []esphome.Entity {
 	for _, c := range d.commands {
 		out = append(out, c.word, c.threshold)
 	}
+	if d.extras != nil {
+		out = append(out, d.extras.entities()...)
+	}
 	out = append(out, d.frames.busy, d.frames.rate, d.frames.worst)
 	out = append(out, d.direction.entities()...)
 	return append(out, d.score, d.wakeProblem, d.onHA.stream, d.onHA.confirm, d.onHA.threshold, d.onHA.faint, d.clipsTotal, d.clipsKinds,
@@ -258,6 +261,9 @@ func (d *Detect) Restore(c config.Config) {
 	}
 	d.hangup.restore(c.Wake.Hangup)
 	d.restoreCommands(c.Wake)
+	if d.extras != nil {
+		d.extras.restore(c.Wake)
+	}
 	d.onHA.restore(c.Wake.OnHA)
 	// An off that never reached the state wins over it (clipsoff.go).
 	keep := d.keepClipsAtStart(c.Wake.KeepClips)

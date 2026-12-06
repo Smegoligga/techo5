@@ -3187,7 +3187,7 @@ func (d *Display) frame() (next time.Duration) {
 	s.alarms = alarm.Get().View(now)
 	s.timers = timer.Get().List(now)
 	s.glance = home.Get().Glance()
-	if view.Phase == "idle" && (view.Heard != "" || view.Reply != "" || view.Failed != "") && now.Sub(at) < linger() {
+	if view.Phase == "idle" && (view.Heard != "" || view.Reply != "" || view.Failed != "") && now.Sub(at) < lingerFor(view.Reply, view.Failed) {
 		s.phase = "lingering"
 		s.failed = failedShown(view.Failed)
 	}

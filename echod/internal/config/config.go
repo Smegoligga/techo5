@@ -162,6 +162,9 @@ func (w Writer) NextSong() NextSongWriter { return NextSongWriter(w) }
 // OnHA is Home Assistant's wake word engine.
 func (w Writer) OnHA() OnHAWriter { return OnHAWriter(w) }
 
+// Extra is the extra wake words, past Home Assistant's slots.
+func (w Writer) Extra() ExtraWriter { return ExtraWriter(w) }
+
 // NoneChosen records whether "No wake word" was chosen on purpose.
 func (w Writer) NoneChosen(v bool) error {
 	return w.st.Update(func(c *Config) { c.Wake.NoneChosen = v })

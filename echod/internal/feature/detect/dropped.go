@@ -26,6 +26,10 @@ var (
 // dropped is the engine having taken a model out for failing on the audio: a command word's, or a wake
 // word's.
 func (d *Detect) dropped(slot int, id string) {
+	if isExtraSlot(slot) {
+		d.extras.dropped(slot, id)
+		return
+	}
 	if c := d.commandAt(slot); c != nil {
 		c.dropped(id)
 		return

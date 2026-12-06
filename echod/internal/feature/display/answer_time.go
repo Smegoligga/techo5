@@ -58,6 +58,18 @@ func linger() time.Duration {
 	}
 }
 
+// quietLinger is how long a turn that answered nothing stays up: a command that did what it was asked
+// ("pause", "next") has no words to read, so what was heard goes as soon as it has been seen.
+const quietLinger = 1200 * time.Millisecond
+
+// lingerFor is how long a finished turn's words stay up: briefly for one with no answer, else linger.
+func lingerFor(reply, failed string) time.Duration {
+	if reply == "" && failed == "" {
+		return quietLinger
+	}
+	return linger()
+}
+
 // setAnswerTime saves the choice at i and shows it in Home Assistant.
 func setAnswerTime(s *esphome.Select, i int) {
 	if i < 0 || i >= len(answerTimes) {
@@ -102,7 +114,7 @@ func (d *Display) answerUp(now time.Time) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.view.Phase == "idle" && (d.view.Heard != "" || d.view.Reply != "" || d.view.Failed != "") && !d.quiet &&
-		now.Sub(d.viewAt) < linger()
+		now.Sub(d.viewAt) < lingerFor(d.view.Reply, d.view.Failed)
 }
 
 // clearAnswer puts a finished turn's words away, as a screen command does: the clock comes back, and the

@@ -51,6 +51,7 @@ type Detect struct {
 	// commands are the command words' selects and thresholds, and their loading with the music, in slot
 	// order, and vote is the ones heard together: see command.go.
 	commands []*command
+	extras   *extraWords
 	vote     commandVote
 
 	// contest settles a wake word and a command word that crossed on the same thing said.
@@ -215,7 +216,7 @@ func newDetect() *Detect {
 	// Sized to reach the reserved indexes, the stop word's, the hang-up word's and the command words'.
 	// The slots between them and Home Assistant's are never loaded, and an unloaded slot is one comparison
 	// a frame.
-	e := New(lastCommandSlot+1, mic.Get())
+	e := New(lastSlot+1, mic.Get())
 
 	// The hang-up and command words are judged as a wake word is, their own thresholds standing in for
 	// the slot's.
@@ -235,6 +236,8 @@ func newDetect() *Detect {
 		return slackFor(slot, mic.Get().Canceling(), onCall, ring.IsSounding())
 	}
 	e.Threshold = func(slot int) float64 {
+		// An extra wake word is judged as the first slot's word, whose assistant it opens.
+		slot = assistantSlot(slot)
 		return thresholdWithPlayback(slot, base, config.Get().Wake.Stop.Threshold, slack(slot), wakeword.PlayingThreshold)
 	}
 	// While the speaker's allowance is off its threshold, the stop word's near misses are logged from
@@ -254,6 +257,10 @@ func newDetect() *Detect {
 	// d is made below, once the hooks it chains onto are in place; a detection only arrives after Start.
 	var d *Detect
 	e.OnDetect = func(slot int) {
+		if isExtraSlot(slot) {
+			slog.Info("extra wake word heard", "n", slot-ExtraSlot+1)
+			slot = assistantSlot(slot)
+		}
 		c := config.Get()
 		st := phone.Get().State()
 		h := heard{
@@ -357,6 +364,7 @@ func newDetect() *Detect {
 		c.watch()
 		d.commands = append(d.commands, c)
 	}
+	d.extras = newExtraWords(d)
 	d.score = newScoreEntity()
 	d.wakeProblem = newWakeProblemEntity()
 	d.onHA = newOnHAEntities()
@@ -433,6 +441,7 @@ func newDetect() *Detect {
 		for _, c := range d.commands {
 			c.restarted()
 		}
+		d.extras.follow()
 		// A device that was muted when it was switched off comes back muted, and the hook below only
 		// fires on a change, so the state has to be read once here as well.
 		if muted, err := mute.Get().Muted(); err == nil {
@@ -463,6 +472,7 @@ func (d *Detect) selected() {
 	for _, c := range d.commands {
 		c.follow()
 	}
+	d.extras.nudge()
 	// The stop and hang-up words keep away from the wake words saved, as the command words do, and
 	// loadFrom looked at them before this selection was saved: a word of one's own just chosen as a wake
 	// word would otherwise go on listening as the stop word too until a restart (#741).
@@ -680,6 +690,7 @@ func (d *Detect) loadFrom(ids []string, resolve func([]string) []wake.Model) []s
 // the turn the word opened, are only Home Assistant's wake words: the stop word, and any other word listened for past them, has its own threshold
 // and says nothing about theirs. A command word's peak is for the vote between them (command.go).
 func (d *Detect) scored(slot int, peak float64) {
+	slot = assistantSlot(slot)
 	if slot < wakeword.Slots {
 		d.score.Set(float32(peak))
 		voice.Get().WakeScored(slot, peak)

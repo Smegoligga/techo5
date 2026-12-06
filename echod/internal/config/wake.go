@@ -31,6 +31,12 @@ type Wake struct {
 	VolumeUp CommandWord `json:"volume_up,omitzero"`
 	NextSong CommandWord `json:"next_song,omitzero"`
 
+	// Extra are more wake words, heard on the device, each opening the first slot's assistant as its
+	// own word does: Home Assistant offers two slots, and these are past them. Until any is chosen
+	// (ExtraChosen) the device listens for DefaultExtra.
+	Extra       []string `json:"extra,omitempty"`
+	ExtraChosen bool     `json:"extra_chosen,omitempty"`
+
 	// OnHA is Home Assistant's own wake word engine, used beside the device's or in its place.
 	OnHA OnHA `json:"on_ha,omitempty"`
 
@@ -613,4 +619,32 @@ func (t Tone) Label() string {
 		return "Rise"
 	}
 	return string(t)
+}
+
+// DefaultExtra are the extra wake words a device listens for until others are chosen.
+var DefaultExtra = []string{"alexa", "glados", "jarvis"}
+
+// ExtraWords are the extra wake words, ExtraSlots of them, "" where none is chosen.
+func (w Wake) ExtraWords(n int) []string {
+	src := w.Extra
+	if !w.ExtraChosen {
+		src = DefaultExtra
+	}
+	out := make([]string, n)
+	copy(out, src)
+	return out
+}
+
+// ExtraWriter is the extra wake words, past Home Assistant's slots.
+type ExtraWriter struct{ st *Store }
+
+// Set chooses the i-th extra wake word of n, "" for none; the defaults are kept in the others.
+func (w ExtraWriter) Set(i, n int, id string) error {
+	return w.st.Update(func(c *Config) {
+		words := c.Wake.ExtraWords(n)
+		if i >= 0 && i < n {
+			words[i] = id
+		}
+		c.Wake.Extra, c.Wake.ExtraChosen = words, true
+	})
 }

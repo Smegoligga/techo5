@@ -1810,7 +1810,7 @@ func (d *Display) frame() (next time.Duration) {
 		}
 		return time.Hour
 	}
-	if view.Phase == "idle" && (view.Heard != "" || view.Reply != "" || view.Failed != "") && now.Sub(at) < linger() {
+	if view.Phase == "idle" && (view.Heard != "" || view.Reply != "" || view.Failed != "") && now.Sub(at) < lingerFor(view.Reply, view.Failed) {
 		s.phase = "lingering"
 		s.failed = failedShown(view.Failed)
 	}
