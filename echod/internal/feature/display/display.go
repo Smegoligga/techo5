@@ -3344,7 +3344,13 @@ func (d *Display) frame() (next time.Duration) {
 	s.playing, s.paused = intendedMusic(s.playing, s.paused, now)
 	if vp, ok := voicePlayNow(now); ok && on {
 		s.voicePlay = &vp
-		defer func() { next = min(next, 40*time.Millisecond) }()
+		// Smooth while it moves (rising, fading, the spinner going round); a still pill only needs
+		// to notice when its words change or it starts to go.
+		pace := 40 * time.Millisecond
+		if vp.icon != "" && vp.show >= 1 {
+			pace = 100 * time.Millisecond // a fade starting between frames still gets most of its steps
+		}
+		defer func() { next = min(next, pace) }()
 	}
 	if musicIntentFresh(now) {
 		defer func() { next = min(next, 250*time.Millisecond) }()
