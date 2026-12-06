@@ -41,9 +41,40 @@ func resumeMusicAssistant() {
 	}
 	if err := hass.Get().MediaPlay(ma); err != nil {
 		slog.Warn("resume: asking Music Assistant to play failed", "player", ma, "err", err)
+		replayEnded(ma)
 		return
 	}
 	slog.Info("resume: asked Music Assistant to play", "player", ma)
+}
+
+// replayEnded plays again the track a Music Assistant player was left on, from the start, when play
+// itself was refused. A queue that played to its end has nothing to resume: Music Assistant answers
+// play there with "the requested media item could not be found", and the panel sat at 2:35 of 2:35
+// with play doing nothing. The track is still its media_content_id.
+func replayEnded(ma string) {
+	st, err := hass.Get().State(ma)
+	if err != nil {
+		return
+	}
+	uri := replayURI(st)
+	if uri == "" {
+		return
+	}
+	if err := hass.Get().Call("music_assistant", "play_media", map[string]any{"entity_id": ma, "media_id": uri, "enqueue": "replace"}); err != nil {
+		slog.Warn("resume: playing the ended track again failed", "player", ma, "err", err)
+		return
+	}
+	slog.Info("resume: the queue had ended; playing its track again", "player", ma, "uri", uri)
+}
+
+// replayURI is the track a player in state st was left on, when it has stopped there: empty while it
+// plays or holds nothing.
+func replayURI(st hass.State) string {
+	if st.State == "playing" {
+		return ""
+	}
+	uri, _ := st.Attributes["media_content_id"].(string)
+	return uri
 }
 
 // resumeOverAPI asks Home Assistant to play Music Assistant's player for this device over the
