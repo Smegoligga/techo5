@@ -3,8 +3,12 @@ package detect
 import (
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
+	"runtime"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/zserge/microwakeword"
 	"github.com/zserge/microwakeword/audiofrontend"
@@ -48,7 +52,11 @@ func newBackend(k wake.Kind) (backend, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &owwBackend{front: front, scores: map[string]float64{}}, nil
+		b := &owwBackend{front: front, scores: map[string]float64{}}
+		if owwAsync && runtime.GOMAXPROCS(0) > 1 {
+			b.start()
+		}
+		return b, nil
 	}
 	return newMicroBackend(ExactFrontEnd), nil
 }
@@ -332,9 +340,53 @@ func (b *microBackend) close() {
 
 // owwBackend is openWakeWord: one mel and embedding chain, and a small classifier per wake word
 // reading the same window of embeddings. A second wake word costs a classifier, not a front end.
+//
+// Its step, every 80 ms, is the dearest thing the device scores: some 55 ms of an Echo Show 5's core.
+// Run in the frame loop it held the loop up for three frames at a time, and the microphones' frames
+// piled up behind it ("listener behind") while the microWakeWord models waited their turn. With more
+// than one core it runs on a goroutine of its own (start): the loop hands each frame over and takes
+// whatever scores have come back since, a frame or so after the audio, on the core the loop is not on.
 type owwBackend struct {
 	front  *oww.Engine
 	scores map[string]float64
+
+	// The worker's: frames to score, and the scores it has made since the loop last looked. mu is
+	// held over every use of front, which is not safe for concurrent use, loads and unloads included.
+	mu      sync.Mutex
+	frames  chan []int16
+	done    chan struct{}
+	pending map[string]float64
+	fresh   bool
+}
+
+// owwAsync is whether openWakeWord runs on a goroutine of its own where there are cores for it. Tests
+// that feed frames and want each one's scores at once turn it off.
+var owwAsync = true
+
+// owwQueue is how many frames the worker may fall behind before the loop waits for it: 1.6 s. It
+// keeps up on any device that runs it at all, so this is only for a stall, and a stalled worker holds
+// the loop up rather than lose audio, which would leave a hole in the models' history.
+const owwQueue = 80
+
+func (b *owwBackend) start() {
+	b.frames = make(chan []int16, owwQueue)
+	b.done = make(chan struct{})
+	b.pending = map[string]float64{}
+	go func() {
+		defer close(b.done)
+		for frame := range b.frames {
+			b.mu.Lock()
+			scores, err := b.front.Process(frame)
+			if err != nil {
+				slog.Error("wake scoring failed", "err", err)
+			}
+			for id, v := range scores {
+				b.pending[id] = float64(v)
+				b.fresh = true
+			}
+			b.mu.Unlock()
+		}
+	}()
 }
 
 func (b *owwBackend) load(m wake.Model) (err error) {
@@ -351,6 +403,8 @@ func (b *owwBackend) load(m wake.Model) (err error) {
 	if err != nil {
 		return fmt.Errorf("wake: reading %s: %w", m.Path, err)
 	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	if _, err := b.front.Load(m.ID, model); err != nil {
 		return fmt.Errorf("wake: loading %s: %w", m.Path, err)
 	}
@@ -358,11 +412,28 @@ func (b *owwBackend) load(m wake.Model) (err error) {
 }
 
 func (b *owwBackend) unload(id string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	b.front.Unload(id)
 	delete(b.scores, id)
+	delete(b.pending, id)
 }
 
 func (b *owwBackend) feed(frame []int16) (map[string]float64, bool) {
+	if b.frames != nil {
+		// The mic reuses its buffer for the next frame.
+		b.frames <- slices.Clone(frame)
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if !b.fresh {
+			return nil, false
+		}
+		maps.Copy(b.scores, b.pending)
+		clear(b.pending)
+		b.fresh = false
+		return b.scores, true
+	}
+
 	scores, err := b.front.Process(frame)
 	if err != nil {
 		slog.Error("wake scoring failed", "err", err)
@@ -380,4 +451,10 @@ func (b *owwBackend) feed(frame []int16) (map[string]float64, bool) {
 
 func (b *owwBackend) failed() []string { return nil }
 
-func (b *owwBackend) close() {}
+func (b *owwBackend) close() {
+	if b.frames != nil {
+		close(b.frames)
+		<-b.done
+		b.frames = nil
+	}
+}

@@ -57,16 +57,20 @@ func conv2D(o *OpDesc, in, out []*Tensor) error {
 							continue
 						}
 
-						// With a single input channel the channel axis is a dead loop and the
-						// contiguous run is along the width instead, which is where the mel
-						// model's 512-tap filters live.
-						if ic == 1 && p.dilationW == 1 {
+						// Undilated, a row of the window is one contiguous run in the input, its taps'
+						// channels side by side, and so is the filter's row: one dot product over
+						// all of it rather than one per tap. With a single input channel that is
+						// the run along the width where the mel model's 512-tap filters live; with
+						// many it is the embedding model's 3-wide rows, a third of the calls and
+						// three times the run for the vector unit.
+						if p.dilationW == 1 {
 							x0 := ox*p.strideW - padW
 							lo, hi := max(0, -x0), min(kw, iw-x0)
 							if hi > lo {
-								xo := (b*ih+iy)*iw + x0 + lo
-								wo := (f*kh+ky)*kw + lo
-								acc += vec.Dot(wd[wo:wo+hi-lo], xd[xo:xo+hi-lo])
+								n := (hi - lo) * ic
+								xo := ((b*ih+iy)*iw + x0 + lo) * ic
+								wo := ((f*kh+ky)*kw + lo) * ic
+								acc += vec.Dot(wd[wo:wo+n], xd[xo:xo+n])
 							}
 							continue
 						}
