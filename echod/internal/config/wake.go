@@ -621,8 +621,11 @@ func (t Tone) Label() string {
 	return string(t)
 }
 
-// DefaultExtra are the extra wake words a device listens for until others are chosen.
-var DefaultExtra = []string{"alexa", "glados", "jarvis"}
+// DefaultExtra are the extra wake words a device listens for until others are chosen. All of them are
+// microWakeWord models, a fraction of a millisecond a frame each: "Hey Jarvis" rather than the
+// openWakeWord "Jarvis", which on an Echo Show 5 takes 14 ms of every 20 and leaves the wake words
+// falling behind the microphones.
+var DefaultExtra = []string{"alexa", "glados", "hey_jarvis"}
 
 // ExtraWords are the extra wake words, ExtraSlots of them, "" where none is chosen.
 func (w Wake) ExtraWords(n int) []string {
