@@ -380,10 +380,12 @@ func (s *session) grouped(g protocol.GroupUpdate) {
 		// The server is playing, so nothing is held any more.
 		s.asked.Store("")
 		media.Get().RemoteState(state)
+		media.PositionPlaying(true, time.Now())
 	case state == "paused":
 		// Paused on the server's side too: the room keeps the track and offers play.
 		s.asked.Store("pause")
 		media.Get().RemoteState(state)
+		media.PositionPlaying(false, time.Now())
 	case state == "stopped":
 		// A stop, even straight after a pause asked for here. Music Assistant does not pause a
 		// Sendspin stream: it ends it, clears the track and lets the output go, and it resumes only a
@@ -417,6 +419,7 @@ func (s *session) grouped(g protocol.GroupUpdate) {
 		}
 		s.asked.Store("")
 		media.Get().RemoteState(state)
+		media.PositionPlaying(false, time.Now())
 		s.releaseSoon()
 	}
 	slog.Info("sendspin group", "state", state, "queued_ms", s.out.queuedMs())
@@ -590,19 +593,26 @@ func (s *session) progress(m *protocol.MetadataState) {
 	}
 	if m.Progress == nil {
 		media.ClearPosition()
+		slog.Info("sendspin progress cleared")
 		return
 	}
 	at := time.Now()
 	if m.Timestamp > 0 {
 		at = at.Add(-time.Duration(s.clock.ServerMicrosNow()-m.Timestamp) * time.Microsecond)
 	}
-	media.SetPosition(media.Position{
+	p := media.Position{
 		Title: s.meta.title,
 		At:    at,
 		Pos:   time.Duration(m.Progress.TrackProgress) * time.Millisecond,
 		Dur:   time.Duration(m.Progress.TrackDuration) * time.Millisecond,
 		Rate:  float64(m.Progress.PlaybackSpeed) / 1000,
-	})
+	}
+	// Said in the log when it changes what the lyrics keep time with: another track or speed, or a place
+	// more than a second from where the last one had got to (a seek, or the two clocks apart).
+	if was, ok := media.PositionOf(); !ok || was.Title != p.Title || was.Rate != p.Rate || (was.Now(at)-p.Pos).Abs() > time.Second {
+		slog.Info("sendspin progress", "title", p.Title, "pos_ms", p.Pos.Milliseconds(), "dur_ms", p.Dur.Milliseconds(), "rate", p.Rate)
+	}
+	media.SetPosition(p)
 	if m.Progress.TrackDuration == 0 {
 		// Record the live flag on the stored track when progress arrives after metadata.
 		media.Get().TrackLive()

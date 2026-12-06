@@ -58,3 +58,33 @@ func TrackPosition(title string) (Position, bool) {
 	}
 	return position.p, true
 }
+
+// PositionPlaying keeps the recorded position moving with the room: a source that says a track is
+// playing again, without a new position, would leave the last one standing still from its pause (the
+// lyrics frozen while the music plays), and one that pauses without saying where would leave it running
+// on. Playing, a position at a standstill moves on from t at normal speed; not, it stops where it was.
+func PositionPlaying(playing bool, t time.Time) {
+	position.mu.Lock()
+	defer position.mu.Unlock()
+	if !position.set {
+		return
+	}
+	p := position.p
+	switch {
+	case playing && p.Rate == 0:
+		p.Pos, p.At, p.Rate = p.Now(t), t, 1
+	case !playing && p.Rate != 0:
+		p.Pos, p.At, p.Rate = p.Now(t), t, 0
+	default:
+		return
+	}
+	position.p = p
+}
+
+// PositionOf is the last position recorded, for whatever track, and whether there is one: for saying
+// in the log why a page in time with the music has nothing to keep time with.
+func PositionOf() (Position, bool) {
+	position.mu.Lock()
+	defer position.mu.Unlock()
+	return position.p, position.set
+}
