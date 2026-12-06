@@ -69,7 +69,9 @@ func favoriteOn(player string) error {
 	if !entityID.MatchString(player) {
 		return errors.New("not an entity id: " + player)
 	}
-	button, err := hass.Get().Render("{{ device_entities(device_id('" + player + "')) | select('search', 'favorite_current_song') | list | first | default('') }}")
+	// The button's id is in the language Home Assistant named it in: favourite_current_song in British
+	// English, favorite_current_song in American.
+	button, err := hass.Get().Render("{{ device_entities(device_id('" + player + "')) | select('search', 'favou?rite_current_song') | list | first | default('') }}")
 	if err != nil {
 		return err
 	}
