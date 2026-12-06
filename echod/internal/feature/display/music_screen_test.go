@@ -13,6 +13,8 @@ import (
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/home"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/media"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/voice"
+	"github.com/HuskerMinion/techo5/echod/internal/hardware/touch"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/lyrics"
 )
 
@@ -350,5 +352,28 @@ func TestANewSongComesInOverTheLast(t *testing.T) {
 	}
 	if d := countDiff(r.dst, whole.dst); d != 0 {
 		t.Errorf("after the change %d pixels still differ from the new song's page", d)
+	}
+}
+
+// The rest of a swipe down that put the music panel away does not go on to open the settings, nor a
+// swipe up to open the panel again; a swipe after it does what it always does.
+func TestTheRestOfAClosingSwipeIsQuiet(t *testing.T) {
+	d := nightTestDisplay(t)
+	d.r = testRenderer()
+	d.view = voice.State{Phase: "idle"}
+	d.on, d.nightGlow = true, false
+	quietSwipes()
+	d.gesture(touch.Gesture{Kind: touch.SwipeDown, X: 480, Y: 30})
+	if d.sheet {
+		t.Error("the rest of the closing swipe opened the settings")
+	}
+	d.gesture(touch.Gesture{Kind: touch.SwipeUp, X: 480, Y: 470})
+	if d.customs.up != "" {
+		t.Errorf("the rest of the closing swipe opened %q", d.customs.up)
+	}
+	swipeQuiet.Store(time.Now().Add(-time.Millisecond).UnixNano())
+	d.gesture(touch.Gesture{Kind: touch.SwipeUp, X: 480, Y: 470})
+	if d.customs.up != musicScreenID {
+		t.Errorf("a new swipe up from the bottom opened %q, not the music panel", d.customs.up)
 	}
 }

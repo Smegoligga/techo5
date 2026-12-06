@@ -1999,6 +1999,9 @@ func (d *Display) gesture(g touch.Gesture) {
 			d.stepClockStyle(+1)
 		}
 	case touch.SwipeUp:
+		if swipesQuiet() {
+			return // the rest of a swipe that just opened or put away a screen (volume_swipe.go)
+		}
 		// From the bottom edge of the clock it is the deck, once there is one; anywhere else, and on the
 		// pages the clock's swipes also reach (now playing, the weather), it is the volume, while Swipe for
 		// volume is on.
@@ -2015,6 +2018,9 @@ func (d *Display) gesture(g touch.Gesture) {
 		}
 		d.pageSwipeVolume(+1)
 	case touch.SwipeDown:
+		if swipesQuiet() {
+			return // the rest of a swipe that just opened or put away a screen (volume_swipe.go)
+		}
 		// From the top edge it is the sheet; anywhere else it is the volume, while Swipe for volume is on.
 		if g.Y < topEdge {
 			d.mu.Lock()
