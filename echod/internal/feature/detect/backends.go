@@ -350,8 +350,10 @@ type owwBackend struct {
 	front  *oww.Engine
 	scores map[string]float64
 
-	// The worker's: frames to score, and the scores it has made since the loop last looked. mu is
-	// held over every use of front, which is not safe for concurrent use, loads and unloads included.
+	// The worker's: frames to score, and the scores it has made since the loop last looked. frontMu is
+	// held over every use of front, which is not safe for concurrent use, loads and unloads included;
+	// mu over pending and fresh alone, so the loop taking scores never waits out a step.
+	frontMu sync.Mutex
 	mu      sync.Mutex
 	frames  chan []int16
 	done    chan struct{}
@@ -374,16 +376,24 @@ func (b *owwBackend) start() {
 	b.pending = map[string]float64{}
 	go func() {
 		defer close(b.done)
+		got := map[string]float64{}
 		for frame := range b.frames {
-			b.mu.Lock()
+			b.frontMu.Lock()
 			scores, err := b.front.Process(frame)
+			clear(got)
+			for id, v := range scores { // the engine's own map, reused by its next step
+				got[id] = float64(v)
+			}
+			b.frontMu.Unlock()
 			if err != nil {
 				slog.Error("wake scoring failed", "err", err)
 			}
-			for id, v := range scores {
-				b.pending[id] = float64(v)
-				b.fresh = true
+			if len(got) == 0 {
+				continue
 			}
+			b.mu.Lock()
+			maps.Copy(b.pending, got)
+			b.fresh = true
 			b.mu.Unlock()
 		}
 	}()
@@ -403,8 +413,8 @@ func (b *owwBackend) load(m wake.Model) (err error) {
 	if err != nil {
 		return fmt.Errorf("wake: reading %s: %w", m.Path, err)
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	b.frontMu.Lock()
+	defer b.frontMu.Unlock()
 	if _, err := b.front.Load(m.ID, model); err != nil {
 		return fmt.Errorf("wake: loading %s: %w", m.Path, err)
 	}
@@ -412,11 +422,13 @@ func (b *owwBackend) load(m wake.Model) (err error) {
 }
 
 func (b *owwBackend) unload(id string) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	b.frontMu.Lock()
 	b.front.Unload(id)
+	b.frontMu.Unlock()
+	b.mu.Lock()
 	delete(b.scores, id)
 	delete(b.pending, id)
+	b.mu.Unlock()
 }
 
 func (b *owwBackend) feed(frame []int16) (map[string]float64, bool) {
