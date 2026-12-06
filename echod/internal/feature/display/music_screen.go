@@ -864,6 +864,12 @@ func (r *renderer) musicSliderAt(p image.Point) (string, float64, bool) {
 	return "", 0, false
 }
 
+// musicSpeakerAt is whether p is on the speaker at the volume slider's left.
+func (r *renderer) musicSpeakerAt(p image.Point) bool {
+	l := r.musicLayout()
+	return p.In(image.Rect(l.volPill.Min.X, l.volPill.Min.Y, l.volTrack.Min.X-r.s(18), l.volPill.Max.Y))
+}
+
 // musicSet moves a slider: the volume as the volume slider does, the brightness at most every
 // musicBrightEvery while a finger slides, and saved only where it lifts.
 func (d *Display) musicSet(which string, level float64, final bool) {
@@ -931,6 +937,12 @@ func musicGesture(d *Display, g touch.Gesture, at image.Point) {
 	case touch.Tap:
 		if which, level, ok := d.r.musicSliderAt(at); ok {
 			d.musicSet(which, level, true)
+			d.wake()
+			return
+		}
+		if d.r.musicSpeakerAt(at) && !nowPlayingVolume().followed {
+			// The speaker beside the volume mutes this device and brings it back, at the level it had.
+			media.Get().Mute(!media.Get().Muted())
 			d.wake()
 			return
 		}

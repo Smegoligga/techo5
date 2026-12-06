@@ -187,6 +187,9 @@ func TestTheSlidersFollowTheFinger(t *testing.T) {
 	if which, _, ok := r.musicSliderAt(image.Pt((l.brightTr.Min.X+l.brightTr.Max.X)/2, cy)); !ok || which != "bright" {
 		t.Errorf("the brightness slider is not under its track: %q", which)
 	}
+	if !r.musicSpeakerAt(image.Pt(l.volPill.Min.X+30, cy)) || r.musicSpeakerAt(image.Pt(l.volTrack.Min.X+5, cy)) {
+		t.Error("the speaker's place is not where it is drawn")
+	}
 	// The percentage and the icon beside a track are not the slider's: a tap there sets nothing.
 	for name, p := range map[string]image.Point{"percent": {l.volPill.Max.X - 30, cy}, "icon": {l.volPill.Min.X + 30, cy},
 		"below": {(l.volTrack.Min.X + l.volTrack.Max.X) / 2, l.volPill.Max.Y + 2}} {
