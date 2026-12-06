@@ -449,3 +449,25 @@ func TestTheSensorsCountTheClips(t *testing.T) {
 		t.Fatalf("after turning it off: %d, %q", total, kinds)
 	}
 }
+
+// Last wake was a mistake keeps the newest wake that is not the one just heard as a mistake, and an
+// extra wake word's wake is kept as the first slot's.
+func TestTheLastWakeCanBeMarkedAMistake(t *testing.T) {
+	c, saved := testClips(t, true)
+	c.frame([]int16{1, 2, 3})
+	at := time.Now()
+	c.now = func() time.Time { return at }
+	c.scored(ExtraSlot, 0.86, 0.85) // the talk "Alexa" woke on
+	at = at.Add(20 * time.Second)
+	c.scored(0, 0.97, 0.85) // the wake of "that wasn't for you"
+	at = at.Add(3 * time.Second)
+	if !c.markLast() {
+		t.Fatal("nothing marked")
+	}
+	if len(*saved) != 1 || (*saved)[0].kind != "mistake" || (*saved)[0].slot != 0 || (*saved)[0].peak != 0.86 {
+		t.Fatalf("saved %+v, want the 0.86 wake as a mistake of slot 0", *saved)
+	}
+	if c.markLast() {
+		t.Fatal("the wake of the turn that asked was marked too")
+	}
+}

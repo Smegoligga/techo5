@@ -102,6 +102,8 @@ type Detect struct {
 	clipsKinds *esphome.TextSensor
 	keepClips  *esphome.Switch
 	clips      *clips
+	// markMistake is Last wake was a mistake (newMarkMistakeEntity).
+	markMistake *esphome.Button
 
 	// send is where kept clips are uploaded to, and sender does it (clipsend.go). sendMu is held while the
 	// settings are saved.
@@ -381,6 +383,7 @@ func newDetect() *Detect {
 	// After every other hook it chains onto is in place.
 	d.clipsTotal, d.clipsKinds = newClipsEntities()
 	d.keepClips = newKeepClipsEntity(d)
+	d.markMistake = newMarkMistakeEntity(d)
 	d.clips = startClips(e, func(total int, kinds string) {
 		d.clipsTotal.Set(float32(total))
 		d.clipsKinds.Set(kinds)

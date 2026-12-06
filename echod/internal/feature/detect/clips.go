@@ -82,7 +82,12 @@ const (
 
 	// mistakeWithin is how long after a wake its turn has to say it was a mistake. A turn that heard
 	// nothing ends when Home Assistant gives up listening, well inside this.
-	mistakeWithin = 30 * time.Second
+	mistakeWithin = 60 * time.Second
+
+	// markOlderThan is how old a wake has to be for Last wake was a mistake to take it: a press said
+	// through the assistant ("that wasn't for you") comes in a turn of its own, whose wake is the
+	// newest and was meant.
+	markOlderThan = 6 * time.Second
 )
 
 // clip is one saved moment.
@@ -501,6 +506,8 @@ func (c *clips) snapshot() []int16 {
 func (c *clips) scored(slot int, peak, cutoff float64) {
 	// Asked before mu: the engine's lock is taken before mu on the audio path, never after it.
 	model := c.model(slot)
+	// An extra wake word opens the first slot's turn, and is kept as that slot's under its own model.
+	slot = assistantSlot(slot)
 	if !c.allowed(slot) {
 		return
 	}
@@ -549,10 +556,31 @@ func (c *clips) mistaken(m voice.Mistake) {
 	c.take(func(p *clip) bool { return p.slot == m.Slot && !p.at.Before(since) }, kind)
 }
 
+// markLast is somebody saying the last wake was a mistake, a wake that opened a turn on what was
+// said near the device rather than to it, which the turn alone cannot tell: the newest pending wake
+// at least markOlderThan old is saved as a mistake. It reports whether there was one.
+func (c *clips) markLast() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	cutoff := c.now().Add(-markOlderThan)
+	var newest *clip
+	for _, p := range c.pending {
+		if !p.at.After(cutoff) && (newest == nil || p.at.After(newest.at)) {
+			newest = p
+		}
+	}
+	if newest == nil {
+		return false
+	}
+	c.take(func(p *clip) bool { return p == newest }, "mistake")
+	return true
+}
+
 // nearMiss is a word that peaked and fell short, NearMissSettle after its peak. The floor is the
 // engine's NearMiss: anything under it is not reported at all.
 func (c *clips) nearMiss(slot int, peak float64) {
 	model, cutoff := c.model(slot), c.cutoff(slot)
+	slot = assistantSlot(slot)
 	if !c.allowed(slot) {
 		return
 	}

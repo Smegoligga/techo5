@@ -190,7 +190,25 @@ func (d *Detect) Entities() []esphome.Entity {
 	out = append(out, d.frames.busy, d.frames.rate, d.frames.worst)
 	out = append(out, d.direction.entities()...)
 	return append(out, d.score, d.wakeProblem, d.onHA.stream, d.onHA.confirm, d.onHA.threshold, d.onHA.faint, d.clipsTotal, d.clipsKinds,
-		d.keepClips, d.send.to, d.send.unsent, d.send.status)
+		d.keepClips, d.markMistake, d.send.to, d.send.unsent, d.send.status)
+}
+
+// newMarkMistakeEntity is Last wake was a mistake: for a wake that opened a turn on talk that was not
+// for the device. The turn cannot tell that from a request, so its clip would be kept as the word said
+// right; this keeps it as a mistake instead, for training the word to leave such talk alone. Pressed
+// from Home Assistant, or by saying "that wasn't for you" (a sentence there presses it).
+func newMarkMistakeEntity(d *Detect) *esphome.Button {
+	return &esphome.Button{
+		Base: esphome.Base{ObjectID: "last_wake_was_a_mistake", DeviceID: component.DeviceMicrophone,
+			Name: "Last wake was a mistake", Icon: "mdi:account-voice-off"},
+		OnPress: func() {
+			if d.clips == nil || !d.clips.markLast() {
+				slog.Info("last wake was a mistake: no recent wake to mark (Keep wake clips must be on)")
+				return
+			}
+			slog.Info("last wake was a mistake: kept as a mistake")
+		},
+	}
 }
 
 // newScoreEntity is the highest score the last wake reached. Set beside what was heard, it is how a

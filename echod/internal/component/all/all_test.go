@@ -157,6 +157,7 @@ var registered = []string{
 	"extra_wake_word_2",
 	"extra_wake_word_3",
 	"extra_wake_word_4",
+	"last_wake_was_a_mistake",
 	"night_volume",
 	"noise_layer_1",
 	"noise_layer_2",
