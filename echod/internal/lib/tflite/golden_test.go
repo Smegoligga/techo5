@@ -9,6 +9,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -116,6 +117,11 @@ func digest(x []float32) string {
 }
 
 func TestFloatModelsUnchanged(t *testing.T) {
+	// The digests are of exact bits, recorded on amd64. Elsewhere the same sums round otherwise: arm64
+	// fuses multiply and add, and its convolutions take a row at once (rows_simd.go).
+	if runtime.GOARCH != "amd64" && os.Getenv("TFLITE_GOLDEN_WRITE") == "" {
+		t.Skipf("the golden outputs are amd64's; this is %s", runtime.GOARCH)
+	}
 	runs := goldenRuns(t)
 	if p := os.Getenv("TFLITE_GOLDEN_WRITE"); p != "" {
 		var b strings.Builder

@@ -63,7 +63,7 @@ func conv2D(o *OpDesc, in, out []*Tensor) error {
 						// the run along the width where the mel model's 512-tap filters live; with
 						// many it is the embedding model's 3-wide rows, a third of the calls and
 						// three times the run for the vector unit.
-						if p.dilationW == 1 {
+						if p.dilationW == 1 && (wholeRows || ic == 1) {
 							x0 := ox*p.strideW - padW
 							lo, hi := max(0, -x0), min(kw, iw-x0)
 							if hi > lo {
