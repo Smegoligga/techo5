@@ -4,6 +4,7 @@ package display
 
 import (
 	"log/slog"
+	"strings"
 	"time"
 
 	esphome "github.com/ygelfand/go-esphome-device"
@@ -62,12 +63,42 @@ func linger() time.Duration {
 // ("pause", "next") has no words to read, so what was heard goes as soon as it has been seen.
 const quietLinger = 700 * time.Millisecond
 
-// lingerFor is how long a finished turn's words stay up: briefly for one with no answer, else linger.
+// shortLinger is how long a confirmation stays up: "Volume 60 to 40%" or "Turned on the light" is read
+// at a glance, and the card held over the page for the whole answer time was in the way.
+const shortLinger = 2 * time.Second
+
+// shortAnswer is the most words a confirmation has.
+const shortAnswer = 5
+
+// confirms are how the replies that only confirm a command begin: nothing in them to read twice.
+var confirms = []string{"volume", "turned", "set", "done", "ok", "okay", "paused", "resumed", "skipped", "muted", "unmuted"}
+
+// confirmation is whether reply only confirms a command: short, and begun as one is.
+func confirmation(reply string) bool {
+	words := strings.Fields(strings.ToLower(reply))
+	if len(words) == 0 || len(words) > shortAnswer {
+		return false
+	}
+	first := strings.Trim(words[0], ".,!")
+	for _, c := range confirms {
+		if first == c {
+			return true
+		}
+	}
+	return false
+}
+
+// lingerFor is how long a finished turn's words stay up: briefly for one with no answer, a little
+// longer for one that only confirms a command, else linger.
 func lingerFor(reply, failed string) time.Duration {
 	if reply == "" && failed == "" {
 		return quietLinger
 	}
-	return linger()
+	l := linger()
+	if failed == "" && l != untilTapped && confirmation(reply) {
+		return min(l, shortLinger)
+	}
+	return l
 }
 
 // setAnswerTime saves the choice at i and shows it in Home Assistant.
