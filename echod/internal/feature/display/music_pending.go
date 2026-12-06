@@ -63,13 +63,24 @@ func musicAudible() bool {
 // toggleMusic is the play and pause button. A tap on play while paused holds the page up until the
 // stream is back, which takes a second or two: the clock never shows in between.
 func (d *Display) toggleMusic() {
-	d.mu.Lock()
-	paused := d.showingPaused
-	d.mu.Unlock()
-	if paused {
-		d.musicPendingStart(false)
+	now := time.Now()
+	// Decided from what the button shows, the tap that is still on its way included (music_intent.go).
+	playing, paused := media.Get().ScreenState()
+	if rd := home.Get().Radio(); rd.Followed {
+		playing, paused = rd.Playing, rd.Paused
 	}
-	transport(media.TransportToggle)
+	playing, paused = intendedMusic(playing, paused, now)
+	if playing && !paused {
+		d.musicPendingEnd()
+		intendMusic(false, now)
+		transport(media.TransportPause)
+		d.wake()
+		return
+	}
+	d.musicPendingStart(false)
+	intendMusic(true, now)
+	transport(media.TransportPlay)
+	d.wake()
 }
 
 // showMusicPage puts away what is over the idle page (the dashboard, the library over it) and brings

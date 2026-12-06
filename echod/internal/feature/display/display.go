@@ -3341,6 +3341,14 @@ func (d *Display) frame() (next time.Duration) {
 		s.radio.Art, s.radio.Thumb, s.radio.Logo, s.radio.Followed = nil, nil, false, false
 		s.playing, s.paused = false, false
 	}
+	s.playing, s.paused = intendedMusic(s.playing, s.paused, now)
+	if vp, ok := voicePlayNow(now); ok && on {
+		s.voicePlay = &vp
+		defer func() { next = min(next, 40*time.Millisecond) }()
+	}
+	if musicIntentFresh(now) {
+		defer func() { next = min(next, 250*time.Millisecond) }()
+	}
 	d.quietAway(now, s.radio, music, wants, s.playing)
 	s.nowPlaying = wants && !d.putAway(s.radio, wants, s.playing)
 	// How a place chosen on Now Playing's bar would be sent (seekbar.go), worked out before d.mu: it
@@ -3587,6 +3595,9 @@ func (d *Display) frame() (next time.Duration) {
 	}
 	if pageMoving(now) {
 		key = "" // the page is still moving in over the one before
+	}
+	if s.voicePlay != nil {
+		key = "" // the pill over it moves
 	}
 	if key != "" && key == d.deckDrawn {
 		// The deck as it was last drawn, and nothing over it: drawing it again would only cost.

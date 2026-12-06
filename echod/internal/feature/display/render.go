@@ -164,7 +164,9 @@ type scene struct {
 	// showWeather is the forecast page, for a while after a weather question; nowPlaying is the
 	// idle screen while the radio plays or sits paused.
 	showWeather bool
-	forecast    forecastDays
+	// voicePlay is the pill saying how a "play ..." asked for by voice is getting on (voice_play.go).
+	voicePlay *voicePlayView
+	forecast  forecastDays
 	// showRadar is the rain map in place of the forecast.
 	showRadar     bool
 	radar         home.RadarView
@@ -736,6 +738,7 @@ func (r *renderer) draw(s scene) {
 	r.customKept = r.keptCustom(s)
 	defer r.streamingDot(s)  // over everything, the update overlay included: deferred first, drawn last
 	defer r.updateOverlay(s) // Draw update overlay at the end of frame using defer
+	defer r.voicePlayPill(s) // the voice play's progress, over the page and under the overlays above
 
 	// Where an add-on's page or card was is nothing to tap once something else is drawn there.
 	r.addonClear(s)

@@ -12,15 +12,28 @@ import (
 // Play on a paused page holds the page up for the stream coming back; pause does not.
 func TestResumeHoldsNowPlayingUp(t *testing.T) {
 	d := &Display{}
-	d.showingPaused = false
+	if playing, paused := media.Get().ScreenState(); playing || paused {
+		t.Skip("something is playing in the test process")
+	}
+	// Nothing playing: the button shows play, and a tap asks for it and holds the page up for it.
+	d.toggleMusic()
+	if pending, fresh := d.musicPending(); !pending || fresh {
+		t.Errorf("a resume: pending %v, fresh %v; want held and not fresh", pending, fresh)
+	}
+	if playing, paused := intendedMusic(false, false, time.Now()); !playing || paused {
+		t.Error("the button does not show the play it was tapped for")
+	}
+	// Tapped again before the state caught up: it pauses, from what the button shows, not the state.
 	d.toggleMusic()
 	if pending, _ := d.musicPending(); pending {
 		t.Error("a pause holds the page up")
 	}
-	d.showingPaused = true
-	d.toggleMusic()
-	if pending, fresh := d.musicPending(); !pending || fresh {
-		t.Errorf("a resume: pending %v, fresh %v; want held and not fresh", pending, fresh)
+	// The state still says playing: the button shows the pause it was tapped for.
+	if _, paused := intendedMusic(true, false, time.Now()); !paused {
+		t.Error("the second tap did not show a pause")
+	}
+	if playing, paused := intendedMusic(true, false, time.Now().Add(musicIntentFor)); !playing || paused {
+		t.Error("a tap the state never caught up with is shown for good")
 	}
 }
 

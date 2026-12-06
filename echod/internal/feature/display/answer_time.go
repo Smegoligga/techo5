@@ -60,7 +60,7 @@ func linger() time.Duration {
 
 // quietLinger is how long a turn that answered nothing stays up: a command that did what it was asked
 // ("pause", "next") has no words to read, so what was heard goes as soon as it has been seen.
-const quietLinger = 1200 * time.Millisecond
+const quietLinger = 700 * time.Millisecond
 
 // lingerFor is how long a finished turn's words stay up: briefly for one with no answer, else linger.
 func lingerFor(reply, failed string) time.Duration {

@@ -77,10 +77,12 @@ var musicUI struct {
 	visiting   time.Time   // the queue or library opened from the panel: coming back is not up anew
 	swipeStart image.Point // where a finger handed back to the gestures came down
 	panelLook  bool        // the panel's settings sheet is open
-	skipAt     time.Time   // Next or Back pressed, for the song to go at once (musicSkip)
-	skipTitle  string      // the song it was pressed on
-	fav        string      // the heart pressed: "saving", "saved" or "failed", for the tile to say
-	favAt      time.Time   // when it got there
+	toggled    string      // the play button's icon as last drawn, and when it last changed (musicTogglePop)
+	toggledAt  time.Time
+	skipAt     time.Time // Next or Back pressed, for the song to go at once (musicSkip)
+	skipTitle  string    // the song it was pressed on
+	fav        string    // the heart pressed: "saving", "saved" or "failed", for the tile to say
+	favAt      time.Time // when it got there
 }
 
 // How long the heart says each: saving until it is answered (or gives up saying so), saved and failed
@@ -157,6 +159,7 @@ func musicFill(d *Display, v *customView) {
 	if rd.Followed {
 		mv.playing, mv.paused = rd.Playing, rd.Paused
 	}
+	mv.playing, mv.paused = intendedMusic(mv.playing, mv.paused, now)
 	mv.pos, mv.hasPos = home.TrackPosition(rd)
 	if !mv.playing || mv.paused {
 		mv.pos.Rate = 0
@@ -220,7 +223,7 @@ func musicNext(s scene) time.Duration {
 		return lyricsNext(mv, s.now)
 	case mv.drag != "":
 		return 50 * time.Millisecond
-	case musicFavMoving(s.now):
+	case musicFavMoving(s.now), musicToggleMoving(s.now):
 		return 33 * time.Millisecond
 	case musicSkip(s.now, mv.rd.Title) > 0 && musicSkip(s.now, mv.rd.Title) < 1:
 		return 33 * time.Millisecond
@@ -690,7 +693,7 @@ func musicPageKey(s scene, mv musicView) string {
 	return fmt.Sprintf("%s|%s|%s|%s|%p|%v%v|%v%s%v|%s|%v%v%v|%s|%s|%s|%v", rd.Title, rd.Artist, rd.Now, rd.Chosen, rd.Thumb,
 		mv.playing, mv.paused, mv.shuffle, mv.repeat, mv.modeKnown, musicSleepLeft(mv.sleepLeft), mv.faved, mv.queue, mv.library,
 		musicVolIcon(mv), s.now.Format("15:04"), screenFont(), config.Get().Screen.Auto) + musicFavKey(s.now) +
-		fmt.Sprintf("|skip:%.3f|%s|%v", musicSkip(s.now, rd.Title), currentLyricsLook()["buttons"], musicSheetOpen())
+		fmt.Sprintf("|skip:%.3f|%s|%v|pop:%.3f", musicSkip(s.now, rd.Title), currentLyricsLook()["buttons"], musicSheetOpen(), musicTogglePopAt(s.now))
 }
 
 // musicFavKey is the heart's part of the kept page's key: its state, and while it pops, shakes or
@@ -831,7 +834,18 @@ func (r *renderer) musicPage(s scene, mv musicView, art *musicArt, l musicLayout
 	if mv.playing && !mv.paused {
 		toggle = "pause"
 	}
-	button(l.play, toggle, false, true)
+	pop := musicTogglePop(toggle, s.now)
+	if pop < 1 {
+		// The icon just changed: it grows into place from a little smaller, the button's fill flashing
+		// lighter as it does, so the tap reads as taken at once.
+		k := easeOut(pop)
+		b := l.play.Add(off)
+		r.fillRound(b, float64(b.Dy())/2, r.pressFill(b, shift(pal.accent, int(28*(1-k))), pal.ground))
+		size := b.Dy() * 52 / 100 * 960 / max(r.s(960), 1)
+		r.mdiIconIn(toggle, b, max(int(float64(size)*(0.62+0.38*k)), 14), pal.ground)
+	} else {
+		button(l.play, toggle, false, true)
+	}
 	button(l.next, "skip-next", false, false)
 	repeatIcon := "repeat-off"
 	switch mv.repeat {
@@ -1260,3 +1274,30 @@ func musicSheetOpen() bool {
 	defer musicUI.Unlock()
 	return musicUI.panelLook
 }
+
+// musicToggleMove is how long the play button's icon takes to grow into place after it changes.
+const musicToggleMove = 180 * time.Millisecond
+
+// musicTogglePop is how far the play button's icon has come since it last changed, 0 to 1, recording
+// icon as the one now drawn.
+func musicTogglePop(icon string, now time.Time) float64 {
+	musicUI.Lock()
+	defer musicUI.Unlock()
+	if musicUI.toggled != icon {
+		first := musicUI.toggled == ""
+		musicUI.toggled, musicUI.toggledAt = icon, now
+		if first {
+			musicUI.toggledAt = time.Time{} // the panel opening is not a change
+		}
+	}
+	return min(float64(now.Sub(musicUI.toggledAt))/float64(musicToggleMove), 1)
+}
+
+// musicTogglePopAt is the same without recording: for the kept page's key.
+func musicTogglePopAt(now time.Time) float64 {
+	musicUI.Lock()
+	defer musicUI.Unlock()
+	return min(float64(now.Sub(musicUI.toggledAt))/float64(musicToggleMove), 1)
+}
+
+func musicToggleMoving(now time.Time) bool { return musicTogglePopAt(now) < 1 }
