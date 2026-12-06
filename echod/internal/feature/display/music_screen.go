@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"log/slog"
 	"math"
 	"strings"
 	"sync"
@@ -92,6 +93,9 @@ func musicFill(d *Display, v *customView) {
 	mv.pos, mv.hasPos = home.TrackPosition(rd)
 	if !mv.playing || mv.paused {
 		mv.pos.Rate = 0
+	}
+	if musicUI.lyricsUp {
+		lyricsTimeLog(rd, mv)
 	}
 	mv.vol = nowPlayingVolume()
 	mv.bright = d.ceilingOrDefault()
@@ -1027,3 +1031,20 @@ func (d *Display) musicTap(id string) {
 	}
 	d.wake()
 }
+
+// lyricsTimeLog says in the log what the words' page keeps time with, once each time that changes: the
+// song, whether it has a place in it, and whether it plays. A page that stands still while the music
+// plays can be told from the log afterwards: no place for the song, or a place that does not move.
+func lyricsTimeLog(rd home.Radio, mv musicView) {
+	key := fmt.Sprintf("%s|%v|%v|%v|%v", rd.Title, mv.hasPos, mv.playing, mv.paused, mv.pos.Rate)
+	if key == lyricsLogged {
+		return
+	}
+	lyricsLogged = key
+	held, ok := media.PositionOf()
+	slog.Info("lyrics: keeping time", "title", rd.Title, "has_pos", mv.hasPos, "playing", mv.playing,
+		"paused", mv.paused, "rate", mv.pos.Rate, "followed", rd.Followed, "position_for", held.Title, "position_set", ok)
+}
+
+// lyricsLogged is the last lyricsTimeLog said, kept by the frame's goroutine.
+var lyricsLogged string

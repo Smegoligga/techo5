@@ -447,3 +447,44 @@ func TestASlidersNumberIsClearOfItsTrack(t *testing.T) {
 		}
 	}
 }
+
+// A word is lit as it is begun, stays lit while sung, lets go just after, and is dark either side.
+func TestASungWordLightsAndLetsGo(t *testing.T) {
+	start, end := 10*time.Second, 11*time.Second
+	for _, c := range []struct {
+		at   time.Duration
+		want func(float64) bool
+	}{
+		{start - time.Millisecond, func(v float64) bool { return v == 0 }},
+		{start + 500*time.Millisecond, func(v float64) bool { return v == 1 }},
+		{end + lyricsAfter/2, func(v float64) bool { return v > 0 && v < 1 }},
+		{end + lyricsAfter, func(v float64) bool { return v == 0 }},
+	} {
+		if got := lyricsLive(c.at, start, end); !c.want(got) {
+			t.Errorf("lit at %v: %.2f", c.at, got)
+		}
+	}
+	if got := lyricsLift(start+500*time.Millisecond, start, end, "bounce"); got < 0.99 {
+		t.Errorf("bounce halfway through the word: %.2f, want the top", got)
+	}
+	if got := lyricsLift(end+time.Millisecond, start, end, "bounce"); got != 0 {
+		t.Errorf("bounce once the word is over: %.2f, want 0", got)
+	}
+}
+
+// The fill's soft edge is whole before it, nothing past it and falling in between.
+func TestTheFillsEdgeIsSoft(t *testing.T) {
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 200, 10)))
+	m := image.NewAlpha(image.Rect(0, 0, 200, 10))
+	for i := range m.Pix {
+		m.Pix[i] = 255
+	}
+	r.paintMaskSoft(m, 0, 0, color.RGBA{255, 255, 255, 255}, 100, 40)
+	px := func(x int) uint8 { return r.dst.RGBAAt(x, 5).R }
+	if px(70) != 255 || px(130) != 0 {
+		t.Errorf("before the edge %d, past it %d; want 255 and 0", px(70), px(130))
+	}
+	if !(px(85) > px(100) && px(100) > px(115) && px(100) > 0 && px(100) < 255) {
+		t.Errorf("across the edge: %d %d %d, want falling", px(85), px(100), px(115))
+	}
+}

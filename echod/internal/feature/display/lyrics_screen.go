@@ -504,6 +504,61 @@ func (r *renderer) paintMask(m *image.Alpha, x, y int, c color.RGBA, clipX int) 
 	draw.DrawMask(r.dst, b, image.NewUniform(c), image.Point{}, m, image.Pt(b.Min.X-x, b.Min.Y-y), draw.Over)
 }
 
+// paintMaskSoft is paintMask with its right edge a ramp: whole up to edge-feather/2, nothing past
+// edge+feather/2, fading between, a column at a time.
+func (r *renderer) paintMaskSoft(m *image.Alpha, x, y int, c color.RGBA, edge, feather int) {
+	if feather < 2 {
+		r.paintMask(m, x, y, c, max(edge, 1))
+		return
+	}
+	from := edge - feather/2
+	if from > x {
+		r.paintMask(m, x, y, c, from)
+	}
+	b := m.Bounds().Add(image.Pt(x, y))
+	for col := max(from, b.Min.X); col < min(from+feather, b.Max.X); col++ {
+		k := 1 - (float64(col-from)+0.5)/float64(feather)
+		cc := fadeTo(c, k)
+		if cc.A == 0 {
+			continue
+		}
+		strip := image.Rect(col, b.Min.Y, col+1, b.Max.Y).Intersect(r.dst.Rect)
+		if strip.Empty() {
+			continue
+		}
+		draw.DrawMask(r.dst, strip, image.NewUniform(cc), image.Point{}, m, image.Pt(strip.Min.X-x, strip.Min.Y-y), draw.Over)
+	}
+}
+
+// lyricsAfter is how long a word stays lit once it has been sung, letting go.
+const lyricsAfter = 320 * time.Millisecond
+
+// lyricsLive is how lit a word is at: rising quickly as it is begun, whole while it is sung, letting go
+// over lyricsAfter once it is over; 0 before and after.
+func lyricsLive(at, start, end time.Duration) float64 {
+	switch {
+	case at < start:
+		return 0
+	case at < end:
+		return easeOut(float64(at-start) / float64(90*time.Millisecond))
+	case at < end+lyricsAfter:
+		return 1 - easeOut(float64(at-end)/float64(lyricsAfter))
+	}
+	return 0
+}
+
+// lyricsLift is how far up the word being sung has moved, 0 to 1: smooth rises as it is begun and
+// settles once it is over; bounce rises and falls with the word itself.
+func lyricsLift(at, start, end time.Duration, motion string) float64 {
+	if motion == "bounce" {
+		if at <= start || at >= end {
+			return 0
+		}
+		return math.Sin(float64(at-start) / float64(end-start) * math.Pi)
+	}
+	return lyricsLive(at, start, end)
+}
+
 // lyricsHeader is the words' page's own top bar: back to the panel, the song, the look's button.
 const lyricsHeader = 64
 
@@ -746,7 +801,7 @@ func (r *renderer) lyricsWords(s scene, v *lyricsView, c *lyLayout, accent, ink 
 		others = 0
 	}
 	style := v.look["style"]
-	bounce := v.look["motion"] == "bounce"
+	motion := v.look["motion"]
 	lit := easeOut(float64(s.now.Sub(c.activeAt)) / float64(lyricsLight))
 
 	for i := range c.lines {
@@ -784,7 +839,7 @@ func (r *renderer) lyricsWords(s scene, v *lyricsView, c *lyLayout, accent, ink 
 				continue
 			}
 			// The line being sung: unsung words softly, sung ones in the fill, the word being sung
-			// filled as far as it has got.
+			// filled as far as it has got, its edge a soft gradient moving through it.
 			f := 0.0
 			switch {
 			case at >= w.end:
@@ -798,22 +853,41 @@ func (r *renderer) lyricsWords(s scene, v *lyricsView, c *lyLayout, accent, ink 
 			if !sung && style != "line" {
 				f = 1
 			}
-			if bounce && f > 0 && f < 1 {
-				y -= int(math.Round(math.Sin(f*math.Pi) * float64(r.s(5))))
+			// The word being sung, and for a moment after it, is lit: it glows and moves.
+			live := 0.0
+			if sung && style != "line" {
+				live = lyricsLive(at, w.start, w.end)
+			}
+			if live > 0 && motion != "off" {
+				lift := lyricsLift(at, w.start, w.end, motion)
+				y -= int(math.Round(lift * float64(r.s(6))))
 			}
 			r.paintMask(m, x, y, fadeTo(ink, 0.55*enter), 0)
 			if f <= 0 {
 				continue
 			}
-			if style == "glow" {
+			if style == "glow" || live > 0 {
 				g := c.glowMask(w)
-				r.paintMask(g, x, y, fadeTo(accent, 0.55*min(f*3, 1)*enter), 0)
+				a := 0.55 * min(f*3, 1)
+				if live > 0 {
+					// Brighter while it is sung, breathing a little, and letting go after.
+					breathe := 1.0
+					if motion != "off" {
+						breathe = 0.85 + 0.15*math.Sin(float64(s.now.UnixMilli())/110)
+					}
+					a = max(a, 0.5*live*breathe)
+				}
+				r.paintMask(g, x, y, fadeTo(accent, min(a, 1)*enter), 0)
 			}
-			clip := 0
-			if f < 1 {
-				clip = x + c.pad + int(math.Round(float64(w.w)*f))
+			if f >= 1 || style == "line" {
+				r.paintMask(m, x, y, fadeTo(accent, f*enter), 0)
+				continue
 			}
-			r.paintMask(m, x, y, fadeTo(accent, enter), clip)
+			// The fill's edge: a ramp feather wide, swept from before the word's start to past its end,
+			// so the first and last letters fill as softly as the middle ones.
+			feather := max(r.s(16), w.w/3)
+			edge := x + c.pad - feather/2 + int(math.Round(float64(w.w+feather)*f))
+			r.paintMaskSoft(m, x, y, fadeTo(accent, enter), edge, feather)
 		}
 	}
 }
