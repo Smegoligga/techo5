@@ -1262,7 +1262,17 @@ func onAccent() color.RGBA {
 
 // clamp01 and rrDist use the built-in min and max: math.Min and math.Max handle NaN and signed
 // zeros, which these never see, at several times the cost, and they run for every pixel drawn.
-func clamp01(v float64) float64 { return max(0, min(1, v)) }
+// clamp01 is max(0, min(1, v)) to the bit, -0 and NaN included, in comparisons: on 32-bit ARM the
+// builtins are calls into the runtime, and this is in every pixel of an edge.
+func clamp01(v float64) float64 {
+	if v <= 0 {
+		return 0
+	}
+	if v >= 1 {
+		return 1
+	}
+	return v
+}
 
 func lerp(a, b color.RGBA, t float64) color.RGBA {
 	f := func(x, y uint8) uint8 { return uint8(float64(x) + (float64(y)-float64(x))*t + 0.5) }
@@ -1274,7 +1284,9 @@ func (r *paint) blendAt(x, y int, c color.RGBA, a float64) {
 	if a <= 0 || !(image.Point{x, y}).In(r.dst.Rect) {
 		return
 	}
-	a = math.Min(a, 1)
+	if a > 1 {
+		a = 1
+	}
 	i := r.dst.PixOffset(x, y)
 	p := r.dst.Pix[i : i+4 : i+4]
 	p[0] = uint8(float64(p[0])*(1-a) + float64(c.R)*a + 0.5)
@@ -1283,13 +1295,55 @@ func (r *paint) blendAt(x, y int, c color.RGBA, a float64) {
 	p[3] = 255
 }
 
+// blendRowExact is blendAt for each of x0..x1 on row y, all at the one alpha: the blend is worked out once
+// per channel value, with blendAt's own sums, so every pixel comes out as blendAt makes it
+// (blendSpan, in fixed point, is faster still but not the same to the bit).
+func (r *paint) blendRowExact(y, x0, x1 int, c color.RGBA, a float64) {
+	if a <= 0 || y < r.dst.Rect.Min.Y || y >= r.dst.Rect.Max.Y {
+		return
+	}
+	x0, x1 = max(x0, r.dst.Rect.Min.X), min(x1, r.dst.Rect.Max.X)
+	if x0 >= x1 {
+		return
+	}
+	a = math.Min(a, 1)
+	var lut [3][256]uint8
+	for v := range 256 {
+		lut[0][v] = uint8(float64(v)*(1-a) + float64(c.R)*a + 0.5)
+		lut[1][v] = uint8(float64(v)*(1-a) + float64(c.G)*a + 0.5)
+		lut[2][v] = uint8(float64(v)*(1-a) + float64(c.B)*a + 0.5)
+	}
+	row := r.dst.Pix[r.dst.PixOffset(x0, y) : r.dst.PixOffset(x1-1, y)+4]
+	for i := 0; i < len(row); i += 4 {
+		row[i] = lut[0][row[i]]
+		row[i+1] = lut[1][row[i+1]]
+		row[i+2] = lut[2][row[i+2]]
+		row[i+3] = 255
+	}
+}
+
 // rrDist is the signed distance from (px, py) to the rounded rectangle x0..x1, y0..y1 of radius
 // rad: negative inside.
 func rrDist(px, py, x0, y0, x1, y1, rad float64) float64 {
 	qx := math.Abs(px-(x0+x1)/2) - ((x1-x0)/2 - rad)
 	qy := math.Abs(py-(y0+y1)/2) - ((y1-y0)/2 - rad)
-	ox, oy := max(qx, 0), max(qy, 0)
-	return math.Sqrt(ox*ox+oy*oy) + min(max(qx, qy), 0) - rad
+	// max and min written out (see clamp01). Where a builtin would give -0 and this +0, the sum
+	// comes out the same: the only term it is added to is a square root, never -0.
+	ox, oy := 0.0, 0.0
+	if qx > 0 {
+		ox = qx
+	}
+	if qy > 0 {
+		oy = qy
+	}
+	in := qx
+	if qy > qx {
+		in = qy
+	}
+	if in > 0 {
+		in = 0
+	}
+	return math.Sqrt(ox*ox+oy*oy) + in - rad
 }
 
 func rectF(b image.Rectangle) (float64, float64, float64, float64) {
@@ -1378,14 +1432,42 @@ func (r *paint) roundShadowIn(b image.Rectangle, rad, blur float64, dy int, alph
 	black := color.RGBA{0, 0, 0, 255}
 	covered := b.Inset(int(rad) + 2)
 	area := image.Rect(b.Min.X-pad, b.Min.Y+dy-pad, b.Max.X+pad, b.Max.Y+dy+pad).Intersect(clip)
+	shade := func(x, y int) float64 {
+		d := rrDist(float64(x)+0.5, float64(y)+0.5, x0, y0, x1, y1, rad)
+		f := 1 - clamp01((d+blur*0.3)/(blur*1.3))
+		return alpha * f * f
+	}
 	for y := area.Min.Y; y < area.Max.Y; y++ {
+		if mask == nil && (y < covered.Min.Y || y >= covered.Max.Y) {
+			// A row above or below the card: along its straight part the shadow is one shade, so the
+			// run of pixels taking the middle's shade is blended through a lookup and only the ends a
+			// pixel at a time, each with the very shade it had before.
+			lo, hi := area.Min.X, area.Max.X
+			mid := min(max((b.Min.X+b.Max.X)/2, lo), hi-1)
+			am := shade(mid, y)
+			if hi-lo > 64 && am > 0 {
+				left, right := mid, mid+1
+				for left > lo && shade(left-1, y) == am {
+					left--
+				}
+				for right < hi && shade(right, y) == am {
+					right++
+				}
+				for x := lo; x < left; x++ {
+					r.blendAt(x, y, black, shade(x, y))
+				}
+				r.blendRowExact(y, left, right, black, am)
+				for x := right; x < hi; x++ {
+					r.blendAt(x, y, black, shade(x, y))
+				}
+				continue
+			}
+		}
 		for x := area.Min.X; x < area.Max.X; x++ {
 			if y >= covered.Min.Y && y < covered.Max.Y && x == covered.Min.X {
 				x = covered.Max.X // jump the covered middle of the row
 			}
-			d := rrDist(float64(x)+0.5, float64(y)+0.5, x0, y0, x1, y1, rad)
-			f := 1 - clamp01((d+blur*0.3)/(blur*1.3))
-			a := alpha * f * f
+			a := shade(x, y)
 			if mask != nil {
 				a *= mask(x, y)
 			}
