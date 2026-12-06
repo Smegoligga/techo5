@@ -292,7 +292,55 @@ func (r *paint) width(face font.Face, s string) int {
 	if face == nil {
 		return 0
 	}
-	return fonts.MeasureString(face, s).Ceil()
+	if w, ok := widths.get(face, s); ok {
+		return w
+	}
+	w := fonts.MeasureString(face, s).Ceil()
+	widths.put(face, s, w)
+	return w
+}
+
+// widths keeps what text measured, by face and text: a sheet measures the same labels over and over
+// as it lays itself out and draws, and on the Show 5 that was a fifth of opening a list. It is let go
+// every widthsFor, so a font that changes under a face (an emoji font arriving) is measured afresh.
+var widths widthCache
+
+const widthsFor = 30 * time.Second
+
+type widthKey struct {
+	face font.Face
+	s    string
+}
+
+type widthCache struct {
+	mu   sync.Mutex
+	m    map[widthKey]int
+	from time.Time
+}
+
+func (c *widthCache) get(face font.Face, s string) (w int, ok bool) {
+	defer func() {
+		if recover() != nil { // a face that cannot be a key is measured every time
+			w, ok = 0, false
+		}
+	}()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.m == nil || time.Since(c.from) > widthsFor || len(c.m) > 8192 {
+		c.m, c.from = map[widthKey]int{}, time.Now()
+		return 0, false
+	}
+	w, ok = c.m[widthKey{face, s}]
+	return w, ok
+}
+
+func (c *widthCache) put(face font.Face, s string, w int) {
+	defer func() { _ = recover() }()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.m != nil {
+		c.m[widthKey{face, s}] = w
+	}
 }
 
 // wrap breaks text into lines no wider than maxW, on spaces; a single word wider than the line is
@@ -1444,13 +1492,22 @@ func (r *paint) roundShadowIn(b image.Rectangle, rad, blur float64, dy int, alph
 			// pixel at a time, each with the very shade it had before.
 			lo, hi := area.Min.X, area.Max.X
 			mid := min(max((b.Min.X+b.Max.X)/2, lo), hi-1)
-			am := shade(mid, y)
-			if hi-lo > 64 && am > 0 {
+			// rrDist is the same for every pixel whose qx is at most min(qy, 0): its square root
+			// then has no x in it, nor does the min/max term. qx alone is cheap, and grows away
+			// from the middle, so the run is found by it and the shade worked out once.
+			qy := math.Abs(float64(y)+0.5-(y0+y1)/2) - ((y1-y0)/2 - rad)
+			bound := min(qy, 0)
+			qx := func(x int) float64 { return math.Abs(float64(x)+0.5-(x0+x1)/2) - ((x1-x0)/2 - rad) }
+			if hi-lo > 64 && qx(mid) <= bound {
+				am := shade(mid, y)
+				if am <= 0 {
+					continue // the nearest pixel of the row has none, so none has
+				}
 				left, right := mid, mid+1
-				for left > lo && shade(left-1, y) == am {
+				for left > lo && qx(left-1) <= bound {
 					left--
 				}
-				for right < hi && shade(right, y) == am {
+				for right < hi && qx(right) <= bound {
 					right++
 				}
 				for x := lo; x < left; x++ {

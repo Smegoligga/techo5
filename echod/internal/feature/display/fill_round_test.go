@@ -69,7 +69,7 @@ func (r *paint) roundShadowEveryPixel(b image.Rectangle, rad, blur float64, dy i
 
 func TestRoundShadowMatchesEveryPixelBlending(t *testing.T) {
 	rng := rand.New(rand.NewSource(2))
-	for i := range 300 {
+	for i := range 2000 {
 		bg := image.NewRGBA(image.Rect(0, 0, 320, 200))
 		rng.Read(bg.Pix)
 		w, h := 1+rng.Intn(300), 1+rng.Intn(180)
