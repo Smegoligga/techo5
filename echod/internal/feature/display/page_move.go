@@ -3,8 +3,10 @@
 package display
 
 import (
+	"fmt"
 	"image"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -44,11 +46,11 @@ func movingPage(s scene, ringing, calling bool) string {
 	case s.phase == "listening" || s.phase == "thinking" || s.phase == "replying":
 		return ""
 	case s.showSheet:
-		return "sheet"
+		return fmt.Sprintf("sheet:%v", s.sheet.cat)
 	case s.showWifi:
 		return "wifi"
 	case s.showDrawer:
-		return "drawer"
+		return fmt.Sprintf("drawer:%v", s.drawerTab)
 	case s.custom.name != "":
 		return "custom:" + s.custom.name + customSubpage(s)
 	case s.showDeck:
@@ -79,10 +81,13 @@ func customSubpage(s scene) string {
 
 // pageMoveFrom is where a page coming up after was starts: the side it comes from.
 func (r *renderer) pageMoveFrom(was, now string) (dx, dy int) {
+	sheet, drawer := strings.HasPrefix(now, "sheet:"), strings.HasPrefix(now, "drawer:")
 	switch {
-	case now == "sheet":
+	case sheet && strings.HasPrefix(was, "sheet:"), drawer && strings.HasPrefix(was, "drawer:"):
+		return r.s(10), 0 // a category or tab to the next: across, a little
+	case sheet:
 		return 0, -r.s(14)
-	case now == "drawer":
+	case drawer:
 		return r.s(18), 0
 	case now == "clock" || now == "playing" && was != "clock":
 		return 0, 0 // going back: a fade

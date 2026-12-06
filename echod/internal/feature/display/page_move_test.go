@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,7 +76,7 @@ func TestNothingMovesWhereSpeedMatters(t *testing.T) {
 			t.Errorf("%s: moves as %q", name, p)
 		}
 	}
-	if movingPage(scene{phase: "idle", showSheet: true}, false, false) != "sheet" {
+	if !strings.HasPrefix(movingPage(scene{phase: "idle", showSheet: true}, false, false), "sheet:") {
 		t.Error("the settings do not move in")
 	}
 	words := scene{phase: "idle", custom: customView{name: musicScreenID, data: musicView{lyrics: &lyricsView{}}}}
