@@ -64,7 +64,11 @@ func (r *renderer) customBar(s scene, summary string, hot, shaded bool) []custom
 	t := clockText(s.now)
 	tx := c.Min.X - r.s(18) - r.width(r.small, t)
 	base := barH/2 + r.s(10)
-	r.text(r.small, t, tx, base, dim)
+	clock := dim
+	if shaded {
+		clock = cream // over a picture's colours, as the music panel's: dim sank into a bright one
+	}
+	r.text(r.small, t, tx, base, clock)
 	col := cream
 	if hot {
 		col = amber

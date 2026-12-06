@@ -22,7 +22,18 @@ func (r *renderer) nowPlaying(s scene) {
 	}
 	rd := s.radio
 	r.background(rd)
+	if rd.Art != nil {
+		// Over a cover the words look after themselves (readable.go): a soft patch under each line as dark
+		// as the picture there needs, and a dark edge round the letters. A bright cover left the time,
+		// the weather and who sings it all but gone.
+		r.readableOver(rd.Art, walnut, backgroundWash(rd), func() { r.nowPlayingWords(s, rd) })
+		return
+	}
+	r.nowPlayingWords(s, rd)
+}
 
+// nowPlayingWords is everything over the picture: the corners, the song and the buttons.
+func (r *renderer) nowPlayingWords(s scene, rd home.Radio) {
 	r.cornerClockDated(s)
 	r.weatherCornerAt(s, false) // the time has the top right here
 
@@ -336,16 +347,20 @@ func (r *renderer) iconIn(b image.Rectangle, name string, size int, col color.RG
 }
 
 // background paints the picture behind the now-playing text, toned down so the text reads.
+// backgroundWash is how much of the ground is laid over the picture: less over a logo.
+func backgroundWash(rd home.Radio) uint8 {
+	if rd.Logo {
+		return 120
+	}
+	return 150
+}
+
 func (r *renderer) background(rd home.Radio) {
 	if rd.Art != nil {
 		// Over the ground, so a logo's empty surround stays the theme's color; then a wash of the
 		// ground color: covers stay recognizable, logos sit back, text stays legible.
 		draw.Draw(r.dst, r.dst.Rect, rd.Art, rd.Art.Bounds().Min, draw.Over)
-		alpha := uint8(150)
-		if rd.Logo {
-			alpha = 120
-		}
-		washOver(r.dst, r.dst.Rect, washOf(walnut, alpha))
+		washOver(r.dst, r.dst.Rect, washOf(walnut, backgroundWash(rd)))
 		return
 	}
 	// No picture from the service: a drawn one, faint, on the right where the text is not.
