@@ -18,6 +18,11 @@ func BenchmarkPagesOnTheEcho(b *testing.B) {
 		{"clock", scene{now: at, phase: "idle"}},
 		{"clock-listening", scene{now: at, phase: "idle", cue: "listening", since: at}},
 		{"clock-captions", scene{now: at, phase: "idle", cue: "replying", since: at, reply: "It is sunny and 72 degrees."}},
+		{"sun", scene{now: at, phase: "idle", style: styleFacts{kind: styleSun, chosen: true, sunOK: true,
+			rise: time.Date(2026, 10, 20, 7, 25, 0, 0, time.Local), set: time.Date(2026, 10, 20, 18, 5, 0, 0, time.Local)}}},
+		{"sun-captions", scene{now: at, phase: "idle", cue: "replying", since: at, reply: "It is sunny and 72 degrees.",
+			style: styleFacts{kind: styleSun, chosen: true, sunOK: true,
+				rise: time.Date(2026, 10, 20, 7, 25, 0, 0, time.Local), set: time.Date(2026, 10, 20, 18, 5, 0, 0, time.Local)}}},
 		{"clock-pill", scene{now: at, phase: "idle", voicePlay: &voicePlayView{line: "Starting VICODIN · 1nonly", show: 1, since: time.Second}}},
 	} {
 		b.Run(c.name, func(b *testing.B) {
