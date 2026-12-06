@@ -3567,12 +3567,16 @@ func (d *Display) frame() (next time.Duration) {
 		d.dropVideoFrame()
 	}
 	d.pressScene(&s, now)
+	d.pageMoveStart(s, ring.any(), call.Phase != phone.Idle, now) // page_move.go
 	key := deckFrameKey(s, ring.any(), call.Phase != phone.Idle)
 	if key == "" {
 		key = customFrameKey(s, ring.any(), call.Phase != phone.Idle)
 	}
 	if rainbowHere(s) && d.r.rainbow.Busy() {
 		key = "" // the Rainbow light still going out over the deck, or its card going away
+	}
+	if pageMoving(now) {
+		key = "" // the page is still moving in over the one before
 	}
 	if key != "" && key == d.deckDrawn {
 		// The deck as it was last drawn, and nothing over it: drawing it again would only cost.
@@ -3582,6 +3586,12 @@ func (d *Display) frame() (next time.Duration) {
 		d.deckDrawn = key
 	}
 	d.r.draw(s)
+	if d.r.pageMoveBlend(now) {
+		// The canvas holds a blend, not the page: the next frame draws the page whole.
+		d.r.customAlone = ""
+		d.deckDrawn = ""
+		defer func() { next = min(next, pageMoveFrame) }()
+	}
 	if light, _ := cueOver(s); light && cueLit(s.cue) {
 		// The cue's light breathes and runs over whatever page is up; a page that moves faster (a
 		// photo changing, rain falling) keeps its own pace.
