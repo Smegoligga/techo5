@@ -235,8 +235,9 @@ func TestTheNightHoldLastsAsLongAsThePage(t *testing.T) {
 	}
 }
 
-// Only taps reach the forecast asked for at night: a swipe from the top does not open the settings
-// over the night, and a long press still lifts the night light.
+// Only taps reach the forecast asked for at night as it is: a swipe from the top never opens the
+// settings over the night light. It lifts the night light first, as a long press does, and the settings
+// come up by day's light.
 func TestOnlyTapsReachAPageAskedForAtNight(t *testing.T) {
 	d := nightTestDisplay(t)
 	h := time.Now().Hour()
@@ -252,10 +253,20 @@ func TestOnlyTapsReachAPageAskedForAtNight(t *testing.T) {
 	d.ShowWeather(false)
 	d.askedNight = true
 
+	d.gesture(touch.Gesture{Kind: touch.SwipeDown, X: 480, Y: 240})
+	if d.sheet || !d.nightGlow {
+		t.Error("a swipe across the middle of the night light did something")
+	}
 	d.gesture(touch.Gesture{Kind: touch.SwipeDown, X: 480, Y: 5})
-	if d.sheet {
+	if d.sheet && d.nightGlow {
 		t.Error("a swipe from the top opened the settings over the night")
 	}
+	if d.nightGlow {
+		t.Error("a swipe from the top did not lift the night light")
+	}
+	d.mu.Lock()
+	d.nightGlow, d.sheet = true, false
+	d.mu.Unlock()
 	d.gesture(touch.Gesture{Kind: touch.Hold, X: 480, Y: 240})
 	if d.nightGlow {
 		t.Error("a long press on the forecast did not lift the night light")

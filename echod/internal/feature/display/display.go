@@ -1192,6 +1192,25 @@ func (d *Display) cameraButtonAt(p image.Point) int {
 	return d.r.cameraButtonTapped(p)
 }
 
+// edgeSwipe is a swipe that starts at an edge of the screen and goes in from it: what opens the
+// settings, the music, the drawer and the dashboard from the clock.
+func (d *Display) edgeSwipe(g touch.Gesture) bool {
+	if d.r == nil {
+		return false
+	}
+	switch g.Kind {
+	case touch.SwipeDown:
+		return g.Y < topEdge
+	case touch.SwipeUp:
+		return d.fromBottomEdge(g.Y)
+	case touch.SwipeLeft:
+		return g.X >= d.r.w-d.r.drawerEdge()
+	case touch.SwipeRight:
+		return g.X < d.r.drawerEdge()
+	}
+	return false
+}
+
 // liftNightLight brings the screen back from the night light as by day, until the room has been quiet
 // for nightIdle and the night takes it down again (night).
 func (d *Display) liftNightLight(by string) {
@@ -1345,8 +1364,17 @@ func (d *Display) gesture(g touch.Gesture) {
 		}
 		if g.Kind == touch.Hold {
 			d.liftNightLight("a long press")
+			return
 		}
-		return
+		// A swipe in from an edge is not a knock: it starts where nothing is and goes somewhere on
+		// purpose. It lifts the night light and does what it does on the clock by day (the settings
+		// from the top, the music from the bottom, the drawer and the dashboard from the sides). A
+		// swipe across the middle, the volume by day, stays nothing at night.
+		if d.edgeSwipe(g) {
+			d.liftNightLight("a swipe from the edge")
+		} else {
+			return
+		}
 	}
 	// A call: its page takes every tap. Drawn over the page instead (Call screen), as the frame last
 	// drawn shows it, Hang up takes the taps on it, its details the touches on them, and the page under
