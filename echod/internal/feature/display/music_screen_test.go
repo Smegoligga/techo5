@@ -105,6 +105,22 @@ func TestTheMusicPanelPreviews(t *testing.T) {
 	musicDraw(r2, musicScene(now, idle))
 	savePreview(t, dir, "music-panel-idle", r2.dst)
 
+	// The heart saying saved, mid-pop, and not saved, mid-shake.
+	for _, c := range []struct {
+		state string
+		after time.Duration
+	}{{"saved", musicFavMove / 2}, {"failed", musicFavMove / 4}} {
+		musicUI.Lock()
+		musicUI.fav, musicUI.favAt = c.state, now.Add(-c.after)
+		musicUI.Unlock()
+		rf := newRenderer(image.NewRGBA(image.Rect(0, 0, showWide, showHigh)))
+		musicDraw(rf, musicScene(now, mv))
+		savePreview(t, dir, "music-heart-"+c.state, rf.dst)
+	}
+	musicUI.Lock()
+	musicUI.fav = ""
+	musicUI.Unlock()
+
 	for name, look := range map[string]lyricsLook{
 		"lyrics-word":   {},
 		"lyrics-glow":   {"style": "glow", "align": "center", "color": "pink", "ground": "dark"},
@@ -486,5 +502,40 @@ func TestTheFillsEdgeIsSoft(t *testing.T) {
 	}
 	if !(px(85) > px(100) && px(100) > px(115) && px(100) > 0 && px(100) < 255) {
 		t.Errorf("across the edge: %d %d %d, want falling", px(85), px(100), px(115))
+	}
+}
+
+// The heart says what happened: it breathes while saving, then says saved or not, moving for a moment
+// and then still, and is itself again after a while.
+func TestTheHeartSaysWhatHappened(t *testing.T) {
+	defer func() {
+		musicUI.Lock()
+		musicUI.fav = ""
+		musicUI.Unlock()
+	}()
+	t0 := time.Now()
+	set := func(state string) {
+		musicUI.Lock()
+		musicUI.fav, musicUI.favAt = state, t0
+		musicUI.Unlock()
+	}
+	set("saving")
+	if st, _ := musicFav(t0.Add(time.Second)); st != "saving" || !musicFavMoving(t0.Add(time.Second)) {
+		t.Errorf("a second into saving: %q", st)
+	}
+	if st, _ := musicFav(t0.Add(musicFavSaving + time.Second)); st != "" {
+		t.Errorf("saving long after: %q, want it to give up", st)
+	}
+	for _, state := range []string{"saved", "failed"} {
+		set(state)
+		if !musicFavMoving(t0.Add(musicFavMove/2)) || musicFavMoving(t0.Add(musicFavMove+time.Millisecond)) {
+			t.Errorf("%s: should move for %v only", state, musicFavMove)
+		}
+		if st, _ := musicFav(t0.Add(musicFavSaid - time.Millisecond)); st != state {
+			t.Errorf("%s: said %q before %v", state, st, musicFavSaid)
+		}
+		if st, _ := musicFav(t0.Add(musicFavSaid + time.Millisecond)); st != "" {
+			t.Errorf("%s: still said after %v", state, musicFavSaid)
+		}
 	}
 }

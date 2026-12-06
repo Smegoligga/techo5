@@ -47,6 +47,8 @@ func translated(lang, key string, catalog map[string]map[string]string, english 
 }
 
 var uiEnglish = map[string]string{
+	"music_saved":        "Saved",
+	"music_not_saved":    "Not saved",
 	"lyrics_fill":        "Fill",
 	"lyrics_size":        "Size",
 	"lyrics_align":       "Align",
@@ -3393,6 +3395,8 @@ var uiEnglish = map[string]string{
 
 var uiTranslations = map[string]map[string]string{
 	"ca": {
+		"music_saved":                         "Desat",
+		"music_not_saved":                     "No desat",
 		"lyrics_fill":                         "Emplenat",
 		"lyrics_size":                         "Mida",
 		"lyrics_align":                        "Alineació",
@@ -6328,6 +6332,8 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Responent",
 	},
 	"ca-valencia": {
+		"music_saved":                         "Guardat",
+		"music_not_saved":                     "No guardat",
 		"lyrics_fill":                         "Emplenat",
 		"lyrics_size":                         "Grandària",
 		"lyrics_align":                        "Alineació",
@@ -9263,6 +9269,8 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Responent",
 	},
 	"es": {
+		"music_saved":                         "Guardado",
+		"music_not_saved":                     "No guardado",
 		"lyrics_fill":                         "Relleno",
 		"lyrics_size":                         "Tamaño",
 		"lyrics_align":                        "Alineación",
@@ -12217,6 +12225,8 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Respondiendo",
 	},
 	"fr": {
+		"music_saved":                         "Enregistré",
+		"music_not_saved":                     "Non enregistré",
 		"lyrics_fill":                         "Remplissage",
 		"lyrics_size":                         "Taille",
 		"lyrics_align":                        "Alignement",
@@ -15166,6 +15176,8 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Réponse",
 	},
 	"gl": {
+		"music_saved":                         "Gardado",
+		"music_not_saved":                     "Non gardado",
 		"lyrics_fill":                         "Recheo",
 		"lyrics_size":                         "Tamaño",
 		"lyrics_align":                        "Aliñamento",
@@ -18111,6 +18123,8 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Respondendo",
 	},
 	"it": {
+		"music_saved":                         "Salvato",
+		"music_not_saved":                     "Non salvato",
 		"lyrics_fill":                         "Riempimento",
 		"lyrics_size":                         "Dimensione",
 		"lyrics_align":                        "Allineamento",
@@ -24724,6 +24738,8 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Antwoorden",
 	},
 	"ja": {
+		"music_saved":                         "保存済み",
+		"music_not_saved":                     "保存できません",
 		"lyrics_fill":                         "塗り",
 		"lyrics_size":                         "サイズ",
 		"lyrics_align":                        "配置",
@@ -27677,6 +27693,8 @@ var uiTranslations = map[string]map[string]string{
 	// review can compare the two without the other map. Keys left out fall back
 	// to English. Format arguments are the same as the English ones.
 	"de": {
+		"music_saved":                         "Gespeichert",
+		"music_not_saved":                     "Nicht gespeichert",
 		"lyrics_fill":                         "Füllung",
 		"lyrics_size":                         "Größe",
 		"lyrics_align":                        "Ausrichtung",
@@ -31265,6 +31283,8 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Antwortet",
 	},
 	"ro": {
+		"music_saved":                         "Salvat",
+		"music_not_saved":                     "Nesalvat",
 		"lyrics_fill":                         "Umplere",
 		"lyrics_size":                         "Mărime",
 		"lyrics_align":                        "Aliniere",
@@ -34200,6 +34220,8 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Răspunde",
 	},
 	"tr": {
+		"music_saved":                         "Kaydedildi",
+		"music_not_saved":                     "Kaydedilmedi",
 		"lyrics_fill":                         "Dolgu",
 		"lyrics_size":                         "Boyut",
 		"lyrics_align":                        "Hizalama",
@@ -37150,6 +37172,8 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Yanıtlıyor",
 	},
 	"pl": {
+		"music_saved":                         "Zapisano",
+		"music_not_saved":                     "Nie zapisano",
 		"lyrics_fill":                         "Wypełnienie",
 		"lyrics_size":                         "Rozmiar",
 		"lyrics_align":                        "Wyrównanie",

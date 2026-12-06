@@ -76,6 +76,49 @@ var musicUI struct {
 	lyricsAt   time.Time   // when it came up
 	visiting   time.Time   // the queue or library opened from the panel: coming back is not up anew
 	swipeStart image.Point // where a finger handed back to the gestures came down
+	fav        string      // the heart pressed: "saving", "saved" or "failed", for the tile to say
+	favAt      time.Time   // when it got there
+}
+
+// How long the heart says each: saving until it is answered (or gives up saying so), saved and failed
+// for a moment before the tile is itself again.
+const (
+	musicFavSaving = 10 * time.Second
+	musicFavSaid   = 2500 * time.Millisecond
+	musicFavMove   = 450 * time.Millisecond // the heart's pop, or its shake
+)
+
+// musicFav is what the heart says at now: "" once it has said it.
+func musicFav(now time.Time) (state string, since time.Duration) {
+	musicUI.Lock()
+	state, at := musicUI.fav, musicUI.favAt
+	musicUI.Unlock()
+	since = now.Sub(at)
+	if state == "" || state == "saving" && since > musicFavSaving || state != "saving" && since > musicFavSaid {
+		return "", 0
+	}
+	return state, since
+}
+
+// musicFavorite saves the song from the panel's heart, the tile saying so as it goes.
+func (d *Display) musicFavorite() {
+	musicUI.Lock()
+	if musicUI.fav == "saving" && time.Since(musicUI.favAt) < musicFavSaving {
+		musicUI.Unlock()
+		return // a second press while the first is asked
+	}
+	musicUI.fav, musicUI.favAt = "saving", time.Now()
+	musicUI.Unlock()
+	go func() {
+		state := "saved"
+		if !d.favorite() {
+			state = "failed"
+		}
+		musicUI.Lock()
+		musicUI.fav, musicUI.favAt = state, time.Now()
+		musicUI.Unlock()
+		d.wake()
+	}()
 }
 
 // musicBrightEvery is the least time between two brightness levels set while a finger slides.
@@ -153,6 +196,8 @@ func musicNext(s scene) time.Duration {
 		return lyricsNext(mv, s.now)
 	case mv.drag != "":
 		return 50 * time.Millisecond
+	case musicFavMoving(s.now):
+		return 33 * time.Millisecond
 	case mv.playing && !mv.paused && mv.hasPos:
 		return 250 * time.Millisecond
 	}
@@ -600,7 +645,27 @@ func musicPageKey(s scene, mv musicView) string {
 	rd := mv.rd
 	return fmt.Sprintf("%s|%s|%s|%s|%p|%v%v|%v%s%v|%s|%v%v%v|%s|%s|%s|%v", rd.Title, rd.Artist, rd.Now, rd.Chosen, rd.Thumb,
 		mv.playing, mv.paused, mv.shuffle, mv.repeat, mv.modeKnown, musicSleepLeft(mv.sleepLeft), mv.faved, mv.queue, mv.library,
-		musicVolIcon(mv), s.now.Format("15:04"), screenFont(), config.Get().Screen.Auto)
+		musicVolIcon(mv), s.now.Format("15:04"), screenFont(), config.Get().Screen.Auto) + musicFavKey(s.now)
+}
+
+// musicFavKey is the heart's part of the kept page's key: its state, and while it pops, shakes or
+// pulses, the frame's own time, so each of those frames is drawn.
+func musicFavKey(now time.Time) string {
+	state, _ := musicFav(now)
+	if state == "" {
+		return ""
+	}
+	if musicFavMoving(now) {
+		return fmt.Sprintf("|fav:%s:%d", state, now.UnixMilli())
+	}
+	return "|fav:" + state
+}
+
+// musicFavMoving is whether the heart is moving at now: breathing while it saves, popping or shaking
+// just after.
+func musicFavMoving(now time.Time) bool {
+	state, since := musicFav(now)
+	return state == "saving" || state != "" && since < musicFavMove
 }
 
 // musicPage draws the panel but for what moves, and returns its zones.
@@ -739,6 +804,7 @@ func (r *renderer) musicPage(s scene, mv musicView, art *musicArt, l musicLayout
 	for i, id := range musicTiles {
 		b := l.tiles[i].Add(toff)
 		icon, label, lit, usable := "", "", false, true
+		iconSize, warn, shake := 26, false, 0
 		switch id {
 		case "lyrics":
 			icon, label, usable = "microphone-variant", tr("lyrics"), mv.rd.Title != ""
@@ -756,22 +822,49 @@ func (r *renderer) musicPage(s scene, mv musicView, art *musicArt, l musicLayout
 			if mv.faved {
 				icon = "heart"
 			}
+			state, since := musicFav(s.now)
+			move := float64(since) / float64(musicFavMove)
+			switch state {
+			case "saving":
+				// Breathing while Music Assistant is asked.
+				iconSize = 26 + int(math.Round(3*math.Sin(float64(since.Milliseconds())/140)))
+			case "saved":
+				icon, label, lit = "heart", tr("music_saved"), true
+				if move < 1 {
+					iconSize = 26 + int(math.Round(10*math.Sin(move*math.Pi)*(1-move*0.4))) // a pop
+				}
+			case "failed":
+				icon, label, warn = "heart-broken", tr("music_not_saved"), true
+				if move < 1 {
+					shake = int(math.Round(math.Sin(move*math.Pi*6) * (1 - move) * float64(r.s(9))))
+				}
+			}
 		}
 		fill := glass
 		ink := pal.ink
 		if lit {
 			fill, ink = fadeTo(pal.accent, 0.27), pal.accent
 		}
+		if warn {
+			fill, ink = fadeTo(color.RGBA{230, 80, 80, 255}, 0.3), color.RGBA{255, 150, 150, 255}
+		}
+		b = b.Add(image.Pt(shake, 0))
 		if !usable {
 			ink = fadeTo(pal.ink, 0.35)
 		}
 		fill = r.pressFill(b, fill, ink)
 		r.fillRound(b, float64(r.s(16)), fill)
-		lw := r.width(r.small, label)
 		iw := r.s(30)
+		// A label too long for its tile ("Not saved", or a longer language's word) is made smaller
+		// before it is cut short.
+		face, room := r.small, b.Dx()-iw-r.s(24)
+		if r.width(face, label) > room {
+			face = r.fitFace(false, 34, label, room)
+		}
+		lw := r.width(face, label)
 		gx := b.Min.X + (b.Dx()-iw-r.s(8)-lw)/2
-		r.mdiIconIn(icon, image.Rect(gx, b.Min.Y, gx+iw, b.Max.Y), 26, ink)
-		r.text(r.small, r.clipTo(r.small, label, b.Dx()-iw-r.s(16)), gx+iw+r.s(8), b.Min.Y+b.Dy()/2+r.s(8), ink)
+		r.mdiIconIn(icon, image.Rect(gx, b.Min.Y, gx+iw, b.Max.Y), iconSize, ink)
+		r.text(face, r.clipTo(face, label, room), gx+iw+r.s(8), b.Min.Y+b.Dy()/2+r.s(8), ink)
 		if usable {
 			zones = append(zones, customZone{r: b, kind: "music", id: id})
 		}
@@ -1027,7 +1120,7 @@ func (d *Display) musicTap(id string) {
 	case "sleep":
 		chooseSleep((sleepIndex() + 1) % len(sleepChoices))
 	case "star":
-		go d.favorite()
+		d.musicFavorite()
 	}
 	d.wake()
 }

@@ -2078,16 +2078,17 @@ func (d *Display) styleSwipe() bool {
 }
 
 // favorite saves what is playing to favorites, and marks the star once it is saved.
-func (d *Display) favorite() {
+func (d *Display) favorite() bool {
 	if err := home.Get().FavoriteNow(); err != nil {
 		slog.Warn("saving to favorites failed", "err", err)
-		return
+		return false
 	}
 	rd := home.Get().Radio()
 	d.mu.Lock()
 	d.favedKey = favKey(rd)
 	d.mu.Unlock()
 	d.wake()
+	return true
 }
 
 // endMusic is "go home" and the now-playing screen's Done: the music stops, a held track is let go,
