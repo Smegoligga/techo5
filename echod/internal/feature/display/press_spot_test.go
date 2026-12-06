@@ -217,7 +217,7 @@ func TestASpotPressSetsAndClears(t *testing.T) {
 		t.Error("the press went the moment the finger lifted")
 	}
 	s = menu
-	if d.pressScene(&s, time.Now().Add(pressLinger+time.Millisecond)); s.press.on {
+	if d.pressScene(&s, time.Now().Add(pressLinger+pressFade+time.Millisecond)); s.press.on {
 		t.Error("the press is still shown after its moment")
 	}
 

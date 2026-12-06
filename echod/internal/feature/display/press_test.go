@@ -306,7 +306,11 @@ func TestAPressSetsAndClears(t *testing.T) {
 		t.Error("the press went the moment the finger lifted: a quick tap would never show")
 	}
 	s = ringing
-	if d.pressScene(&s, lifted.Add(pressLinger+time.Millisecond)); s.press.on {
+	if d.pressScene(&s, lifted.Add(pressLinger+pressFade/2)); !s.press.on || s.press.fade <= 0.2 || s.press.fade >= 1 {
+		t.Errorf("halfway through its fade the press is on %v at %.2f faded", s.press.on, s.press.fade)
+	}
+	s = ringing
+	if d.pressScene(&s, lifted.Add(pressLinger+pressFade+time.Millisecond)); s.press.on {
 		t.Error("the press is still shown after its moment")
 	}
 	if d.press.set {

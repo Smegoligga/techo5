@@ -18,6 +18,8 @@ const (
 	// pressLinger is how long a press shows after the finger has lifted: a quick tap is over before
 	// the frame that shows it is drawn.
 	pressLinger = 120 * time.Millisecond
+	// pressFade is how long it then takes to fade away, rather than vanish in one frame.
+	pressFade = 140 * time.Millisecond
 	// pressMax is the longest a press shows under a finger that stays down.
 	pressMax = 4 * time.Second
 )
@@ -90,12 +92,16 @@ func (d *Display) fingerDown(down bool) {
 	d.mu.Lock()
 	lifted := d.press.set && d.press.down
 	if lifted {
-		d.press.down, d.press.until = false, time.Now().Add(pressLinger)
+		d.press.down, d.press.until = false, time.Now().Add(pressLinger+pressFade)
 	}
 	d.mu.Unlock()
 	if lifted {
 		d.wake()
-		time.AfterFunc(pressLinger+20*time.Millisecond, d.wake)
+		// A frame for each step of the fade, and one for its end.
+		for t := pressLinger; t < pressLinger+pressFade; t += 35 * time.Millisecond {
+			time.AfterFunc(t, d.wake)
+		}
+		time.AfterFunc(pressLinger+pressFade+20*time.Millisecond, d.wake)
 	}
 }
 
@@ -138,7 +144,11 @@ func (d *Display) pressNow(page pageID, now time.Time) pressView {
 		*p = pressState{}
 		return pressView{}
 	}
-	return pressView{on: true, at: p.at, seq: p.seq}
+	v := pressView{on: true, at: p.at, seq: p.seq}
+	if left := p.until.Sub(now); !p.down && left < pressFade {
+		v.fade = 1 - float64(left)/float64(pressFade)
+	}
+	return v
 }
 
 // dropPressLocked ends the press without a frame of its own, for a finger that has become a slide or a

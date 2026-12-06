@@ -30,6 +30,8 @@ type pressView struct {
 	shown bool
 	// seq is which press this is (pressState.seq), for letting go of it after the frame.
 	seq uint64
+	// fade is how far it has faded since the finger lifted, 0 to 1: shown at full until then.
+	fade float64
 }
 
 // pressed is whether the finger of the frame in hand is on the button drawn in b.
@@ -50,7 +52,7 @@ func (r *paint) pressTinted(on bool, fill, ink color.RGBA) color.RGBA {
 		return fill
 	}
 	r.press.shown = true
-	return lerp(fill, ink, pressTint)
+	return lerp(fill, ink, r.pressAmount())
 }
 
 // The press on what is not one of the program's buttons: a row or a tab of the settings and the drawer,
@@ -62,7 +64,7 @@ func (r *paint) pressTinted(on bool, fill, ink color.RGBA) color.RGBA {
 func (r *paint) pressOver(b image.Rectangle, rad float64, ink color.RGBA) {
 	r.press.shown = true
 	rad = min(rad, float64(min(b.Dx(), b.Dy()))/2)
-	r.glassFill(b, rad, ink, pressTint, pressTint)
+	r.glassFill(b, rad, ink, r.pressAmount(), r.pressAmount())
 }
 
 // pressZone shows the press on the zone under the finger, of those the frame in hand has drawn so far:
@@ -97,4 +99,10 @@ func (r *paint) pressTile(pal dashPal) {
 		}
 		return
 	}
+}
+
+// pressAmount is how far toward its words a pressed control goes in this frame: all of pressTint
+// while the finger is down, less as the press fades after it lifts.
+func (r *paint) pressAmount() float64 {
+	return pressTint * (1 - min(max(r.press.fade, 0), 1))
 }
