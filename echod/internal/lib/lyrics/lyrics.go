@@ -17,10 +17,58 @@ import (
 	"time"
 )
 
-// Line is one line of the words and when it is sung.
+// Line is one line of the words and when it is sung. Words is each word's own time, for the few songs
+// whose words are timed one by one (enhanced LRC's <mm:ss.xx> tags); nil for the rest, timed by line.
 type Line struct {
+	At    time.Duration
+	Text  string
+	Words []Word
+}
+
+// Word is one word of a line timed word by word, and when it starts.
+type Word struct {
 	At   time.Duration
 	Text string
+}
+
+// words takes enhanced LRC's word stamps out of a line: "<00:12.30> Hello <00:12.80> world" is the
+// text "Hello world" and its two words' times. A line without them is itself, with no words.
+func words(s string) (string, []Word) {
+	if !strings.Contains(s, "<") {
+		return s, nil
+	}
+	var out []Word
+	var plain []string
+	rest := s
+	for {
+		i := strings.IndexByte(rest, '<')
+		if i < 0 {
+			break
+		}
+		j := strings.IndexByte(rest[i:], '>')
+		if j < 0 {
+			break
+		}
+		t, ok := stamp(rest[i+1 : i+j])
+		if !ok {
+			return s, nil // not a stamp: a line with an angle bracket in its words
+		}
+		next := rest[i+j+1:]
+		end := strings.IndexByte(next, '<')
+		if end < 0 {
+			end = len(next)
+		}
+		w := strings.TrimSpace(next[:end])
+		if w != "" {
+			out = append(out, Word{At: t, Text: w})
+			plain = append(plain, w)
+		}
+		rest = next[end:]
+	}
+	if len(out) == 0 {
+		return strings.TrimSpace(s), nil
+	}
+	return strings.Join(plain, " "), out
 }
 
 // ErrNone is a song with no timed words: not in the database, an instrumental, or words without times.
@@ -127,8 +175,9 @@ func Parse(lrc string) []Line {
 			times = append(times, t)
 			s = strings.TrimSpace(s[end+1:])
 		}
+		text, ws := words(s)
 		for _, t := range times {
-			out = append(out, Line{At: t, Text: s})
+			out = append(out, Line{At: t, Text: text, Words: ws})
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].At < out[j].At })

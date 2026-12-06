@@ -1,0 +1,215 @@
+//go:build !dot && !spot
+
+package display
+
+import (
+	"image"
+	"image/color"
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/HuskerMinion/techo5/echod/internal/feature/home"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/media"
+	"github.com/HuskerMinion/techo5/echod/internal/lib/lyrics"
+)
+
+// testCover is a made-up cover: a warm sunset over a deep blue.
+func testCover() *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, 240, 240))
+	for y := range 240 {
+		for x := range 240 {
+			t := float64(y) / 240
+			c := color.RGBA{uint8(40 + 200*(1-t)), uint8(30 + 90*(1-t)), uint8(90 + 100*t), 255}
+			if (x-160)*(x-160)+(y-90)*(y-90) < 40*40 {
+				c = color.RGBA{255, 200, 60, 255}
+			}
+			img.SetRGBA(x, y, c)
+		}
+	}
+	return img
+}
+
+func testSong(now time.Time) (home.Radio, media.Position, []lyrics.Line) {
+	rd := home.Radio{Title: "Neon Rivers", Artist: "The Made-Up Band", Album: "Harbour Lights", Thumb: testCover(), Playing: true}
+	pos := media.Position{Title: rd.Title, At: now, Pos: 64 * time.Second, Dur: 3*time.Minute + 57*time.Second, Rate: 1}
+	lines := []lyrics.Line{
+		{At: 50 * time.Second, Text: "Paper lanterns drifting over the harbour wall"},
+		{At: 54 * time.Second, Text: "Counting every window till the evening falls"},
+		{At: 58 * time.Second, Text: ""},
+		{At: 62 * time.Second, Text: "Neon rivers, rivers, neon rivers running all the way back home tonight"},
+		{At: 67 * time.Second, Text: "Glowing like a lighthouse"},
+		{At: 71 * time.Second, Text: "Every little signal that the city sends"},
+		{At: 75 * time.Second, Text: "Brings me to the corner where the music ends"},
+	}
+	return rd, pos, lines
+}
+
+func musicScene(now time.Time, mv musicView) scene {
+	return scene{now: now, phase: "idle", custom: customView{name: musicScreenID, data: mv}}
+}
+
+func testMusicView(now time.Time) musicView {
+	rd, pos, _ := testSong(now)
+	return musicView{rd: rd, playing: true, pos: pos, hasPos: true, vol: volumeTarget{level: 0.42}, bright: 70,
+		shuffle: true, repeat: "all", modeKnown: true, sleepLeft: 25 * time.Minute, queue: true, library: true,
+		opened: now.Add(-time.Second)}
+}
+
+func testLyricsView(now time.Time, look lyricsLook) *lyricsView {
+	rd, pos, lines := testSong(now)
+	full := lyricsLook{}
+	for k, v := range lyricsDefaults {
+		full[k] = v
+	}
+	for k, v := range look {
+		full[k] = v
+	}
+	return &lyricsView{on: true, known: true, lines: lines, pos: pos, hasPos: true, look: full,
+		key: rd.Title + "\x00" + rd.Artist, title: rd.Title, art: rd.Artist, opened: now.Add(-time.Second), rd: rd}
+}
+
+func savePreview(t *testing.T, dir, name string, img image.Image) {
+	f, err := os.Create(filepath.Join(dir, name+".png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, img); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// With SHOW_PREVIEW set, the music panel, the words' page in a few looks and its settings are
+// written there.
+func TestTheMusicPanelPreviews(t *testing.T) {
+	dir := os.Getenv("SHOW_PREVIEW")
+	if dir == "" {
+		t.Skip("SHOW_PREVIEW is not set")
+	}
+	path := filepath.Join(t.TempDir(), "look.json")
+	lyricsLookPath = func() string { return path }
+	now := time.Date(2026, 12, 6, 23, 40, 0, 0, time.Local)
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, showWide, showHigh)))
+	mv := testMusicView(now)
+	musicDraw(r, musicScene(now, mv))
+	savePreview(t, dir, "music-panel", r.dst)
+
+	idle := mv
+	idle.rd, idle.playing, idle.hasPos, idle.shuffle, idle.repeat, idle.sleepLeft = home.Radio{}, false, false, false, "off", 0
+	r2 := newRenderer(image.NewRGBA(image.Rect(0, 0, showWide, showHigh)))
+	musicDraw(r2, musicScene(now, idle))
+	savePreview(t, dir, "music-panel-idle", r2.dst)
+
+	for name, look := range map[string]lyricsLook{
+		"lyrics-word":   {},
+		"lyrics-glow":   {"style": "glow", "align": "center", "color": "pink", "ground": "dark"},
+		"lyrics-line":   {"style": "line", "size": "m", "color": "white", "ground": "black", "others": "faint"},
+		"lyrics-gap":    {"offset": "-5000"},
+		"lyrics-look":   {},
+		"lyrics-xl":     {"size": "xl", "color": "cyan"},
+		"lyrics-bounce": {"motion": "bounce", "color": "amber"},
+	} {
+		rr := newRenderer(image.NewRGBA(image.Rect(0, 0, showWide, showHigh)))
+		lm := mv
+		lm.lyrics = testLyricsView(now, look)
+		if name == "lyrics-look" {
+			lm.lyrics.settings = true
+		}
+		if name == "lyrics-gap" {
+			lm.lyrics.pos.Pos = 59500 * time.Millisecond
+		}
+		musicDraw(rr, musicScene(now, lm))
+		savePreview(t, dir, name, rr.dst)
+	}
+}
+
+// A line with only its own time is filled word by word over the time it is likely sung for: the words
+// in order, none overlapping, none past the next line, longer words longer.
+func TestTheWordsAreSpreadOverTheLine(t *testing.T) {
+	now := time.Now()
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, showWide, showHigh)))
+	v := testLyricsView(now, nil)
+	c := r.lyricsLayout(v)
+	if len(c.lines) != len(v.lines) {
+		t.Fatalf("%d lines laid out, want %d", len(c.lines), len(v.lines))
+	}
+	for i, l := range c.lines {
+		if l.gap != (v.lines[i].Text == "") {
+			t.Errorf("line %d: gap %v", i, l.gap)
+		}
+		prev := l.at
+		for _, w := range l.words {
+			if w.start < prev || w.end <= w.start || w.end > l.nextAt {
+				t.Errorf("line %d word %q: %v to %v (line %v, next %v)", i, w.text, w.start, w.end, l.at, l.nextAt)
+			}
+			prev = w.end
+			if w.x < 0 || w.x+w.w > c.width+1 {
+				t.Errorf("line %d word %q is off the page at %d", i, w.text, w.x)
+			}
+		}
+	}
+	long := c.lines[3]
+	if long.rows < 2 {
+		t.Errorf("the long line is in %d row, want it wrapped", long.rows)
+	}
+}
+
+// Where the song has each word's time, those are the times.
+func TestTimedWordsKeepTheirTimes(t *testing.T) {
+	now := time.Now()
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, showWide, showHigh)))
+	v := testLyricsView(now, nil)
+	v.lines = lyrics.Parse("[00:10.00]<00:10.00> one <00:10.50> two <00:12.00> three\n[00:20.00]next")
+	c := r.lyricsLayout(v)
+	w := c.lines[0].words
+	if len(w) != 3 || w[1].start != 10500*time.Millisecond || w[1].end != 12*time.Second {
+		t.Fatalf("words = %+v", w)
+	}
+}
+
+// A finger on a slider sets it from where it is along the track, both ends included.
+func TestTheSlidersFollowTheFinger(t *testing.T) {
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, showWide, showHigh)))
+	l := r.musicLayout()
+	cy := (l.volTrack.Min.Y + l.volTrack.Max.Y) / 2
+	for _, c := range []struct {
+		x    int
+		want float64
+	}{{l.volTrack.Min.X, 0}, {l.volTrack.Max.X, 1}, {(l.volTrack.Min.X + l.volTrack.Max.X) / 2, 0.5}, {l.volPill.Min.X + 2, 0}} {
+		which, level, ok := r.musicSliderAt(image.Pt(c.x, cy))
+		if !ok || which != "vol" || level < c.want-0.01 || level > c.want+0.01 {
+			t.Errorf("at x=%d: %q %.2f %v, want vol %.2f", c.x, which, level, ok, c.want)
+		}
+	}
+	if which, _, ok := r.musicSliderAt(image.Pt((l.brightTr.Min.X+l.brightTr.Max.X)/2, cy)); !ok || which != "bright" {
+		t.Errorf("the brightness slider is not under its track: %q", which)
+	}
+	if _, _, ok := r.musicSliderAt(l.play.Min.Add(image.Pt(5, 5))); ok {
+		t.Error("the play button is taken for a slider")
+	}
+	// Everything is on the screen, nothing overlapping the row below it.
+	if l.tiles[0].Max.Y > showHigh || l.volPill.Min.Y < l.cover.Max.Y || l.tiles[0].Min.Y < l.volPill.Max.Y {
+		t.Errorf("the rows overlap or run off: cover %v sliders %v tiles %v", l.cover, l.volPill, l.tiles[0])
+	}
+}
+
+// The look is kept and read back, and a setting it does not know is not taken.
+func TestTheLyricsLookIsKept(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "look.json")
+	lyricsLookPath = func() string { return path }
+	lyricsStore.Lock()
+	lyricsStore.loaded, lyricsStore.look = false, nil
+	lyricsStore.Unlock()
+	setLyricsLook("style", "glow")
+	setLyricsLook("bogus", "x")
+	lyricsStore.Lock()
+	lyricsStore.loaded = false
+	lyricsStore.Unlock()
+	l := currentLyricsLook()
+	if l["style"] != "glow" || l["size"] != "l" || l["bogus"] != "" {
+		t.Errorf("look read back = %v", l)
+	}
+}

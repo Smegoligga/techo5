@@ -47,6 +47,9 @@ func translated(lang, key string, catalog map[string]map[string]string, english 
 }
 
 var uiEnglish = map[string]string{
+	"music_queue":        "Queue",
+	"music_favorite":     "Favorite",
+	"ui_nothing_playing": "Nothing playing",
 	// Words that were written into the drawing code and the features behind it: the calendar
 	// pop-up's heading, a reminder with no words, the radio's notes, the clock styles' names, and
 	// the call page's microphone off (not ui_muted, which some languages read as the sound off).
@@ -3361,6 +3364,9 @@ var uiEnglish = map[string]string{
 
 var uiTranslations = map[string]map[string]string{
 	"ca": {
+		"music_queue":                         "Cua",
+		"music_favorite":                      "Preferit",
+		"ui_nothing_playing":                  "No sona res",
 		"show_microphone_off":                 "Mostra Micròfon apagat",
 		"red_mute_light_still_shows":          "El llum vermell de silenci es manté",
 		"red_mute_ring_still_shows":           "L'anell vermell de silenci es manté",
@@ -6264,6 +6270,9 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Responent",
 	},
 	"ca-valencia": {
+		"music_queue":                         "Cua",
+		"music_favorite":                      "Preferit",
+		"ui_nothing_playing":                  "No sona res",
 		"show_microphone_off":                 "Mostra Micròfon apagat",
 		"red_mute_light_still_shows":          "La llum roja de silenci es manté",
 		"red_mute_ring_still_shows":           "L'anell roig de silenci es manté",
@@ -9167,6 +9176,9 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Responent",
 	},
 	"es": {
+		"music_queue":                         "Cola",
+		"music_favorite":                      "Favorito",
+		"ui_nothing_playing":                  "No suena nada",
 		"show_microphone_off":                 "Mostrar Micrófono apagado",
 		"red_mute_light_still_shows":          "La luz roja de silencio sigue visible",
 		"red_mute_ring_still_shows":           "El anillo rojo de silencio sigue visible",
@@ -12089,6 +12101,9 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Respondiendo",
 	},
 	"fr": {
+		"music_queue":                         "File d'attente",
+		"music_favorite":                      "Favori",
+		"ui_nothing_playing":                  "Rien en lecture",
 		"show_microphone_off":                 "Afficher Micro désactivé",
 		"red_mute_light_still_shows":          "Le voyant rouge reste allumé",
 		"red_mute_ring_still_shows":           "L'anneau rouge reste affiché",
@@ -15006,6 +15021,9 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Réponse",
 	},
 	"gl": {
+		"music_queue":                         "Cola",
+		"music_favorite":                      "Favorito",
+		"ui_nothing_playing":                  "Non soa nada",
 		"show_microphone_off":                 "Mostrar Micrófono apagado",
 		"red_mute_light_still_shows":          "A luz vermella de silencio segue acesa",
 		"red_mute_ring_still_shows":           "O anel vermello de silencio segue visible",
@@ -17919,6 +17937,9 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Respondendo",
 	},
 	"it": {
+		"music_queue":                         "Coda",
+		"music_favorite":                      "Preferito",
+		"ui_nothing_playing":                  "Niente in riproduzione",
 		"show_microphone_off":                 "Mostra Microfono disattivato",
 		"red_mute_light_still_shows":          "La spia rossa resta accesa",
 		"red_mute_ring_still_shows":           "L'anello rosso resta visibile",
@@ -24500,6 +24521,9 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Antwoorden",
 	},
 	"ja": {
+		"music_queue":                         "キュー",
+		"music_favorite":                      "お気に入り",
+		"ui_nothing_playing":                  "再生中の曲はありません",
 		"show_microphone_off":                 "マイクオフを表示",
 		"red_mute_light_still_shows":          "赤いミュートランプは点灯したままです",
 		"red_mute_ring_still_shows":           "赤いミュートリングは表示されたままです",
@@ -27421,6 +27445,9 @@ var uiTranslations = map[string]map[string]string{
 	// review can compare the two without the other map. Keys left out fall back
 	// to English. Format arguments are the same as the English ones.
 	"de": {
+		"music_queue":                         "Warteschlange",
+		"music_favorite":                      "Favorit",
+		"ui_nothing_playing":                  "Es läuft nichts",
 		"show_microphone_off":                 "Mikrofon aus anzeigen",
 		"red_mute_light_still_shows":          "Rotes Stummlicht leuchtet weiter",
 		"red_mute_ring_still_shows":           "Roter Stummring bleibt sichtbar",
@@ -30977,6 +31004,9 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Antwortet",
 	},
 	"ro": {
+		"music_queue":                         "Coadă",
+		"music_favorite":                      "Favorit",
+		"ui_nothing_playing":                  "Nu se redă nimic",
 		"show_microphone_off":                 "Afișează Microfon oprit",
 		"red_mute_light_still_shows":          "Lumina roșie rămâne aprinsă",
 		"red_mute_ring_still_shows":           "Inelul roșu rămâne vizibil",
@@ -33880,6 +33910,9 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Răspunde",
 	},
 	"tr": {
+		"music_queue":                         "Sıra",
+		"music_favorite":                      "Favori",
+		"ui_nothing_playing":                  "Çalan bir şey yok",
 		"show_microphone_off":                 "Mikrofon kapalı yazısını göster",
 		"red_mute_light_still_shows":          "Kırmızı sessiz ışığı yanmaya devam eder",
 		"red_mute_ring_still_shows":           "Kırmızı sessiz halkası görünür kalır",
@@ -36798,6 +36831,9 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Yanıtlıyor",
 	},
 	"pl": {
+		"music_queue":                         "Kolejka",
+		"music_favorite":                      "Ulubione",
+		"ui_nothing_playing":                  "Nic nie gra",
 		"show_microphone_off":                 "Pokaż Mikrofon wyłączony",
 		"red_mute_light_still_shows":          "Czerwona dioda wyciszenia świeci dalej",
 		"red_mute_ring_still_shows":           "Czerwony pierścień wyciszenia zostaje",

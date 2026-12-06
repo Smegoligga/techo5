@@ -1041,6 +1041,14 @@ const (
 	// they want the music off in this room. It is deliberately not what Home Assistant's `stop` does -
 	// see command - because the rule is who is asking, not what the stream is.
 	TransportStop
+
+	// The queue's own modes, the music page's shuffle and repeat buttons: only a remote with a queue
+	// (Music Assistant over Sendspin) takes them; this player's own stations have nothing to shuffle.
+	TransportShuffle
+	TransportUnshuffle
+	TransportRepeatOff
+	TransportRepeatAll
+	TransportRepeatOne
 )
 
 // Command is the word the controller role uses for each of these, which is also what a server lists in
@@ -1057,6 +1065,16 @@ func (t Transport) Command() string {
 		return "previous"
 	case TransportStop:
 		return "stop"
+	case TransportShuffle:
+		return "shuffle"
+	case TransportUnshuffle:
+		return "unshuffle"
+	case TransportRepeatOff:
+		return "repeat_off"
+	case TransportRepeatAll:
+		return "repeat_all"
+	case TransportRepeatOne:
+		return "repeat_one"
 	}
 	return ""
 }

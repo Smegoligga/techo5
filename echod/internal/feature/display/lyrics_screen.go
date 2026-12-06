@@ -1,0 +1,810 @@
+//go:build !dot && !spot
+
+package display
+
+import (
+	"encoding/json"
+	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"log/slog"
+	"math"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"golang.org/x/image/font"
+	"golang.org/x/image/math/fixed"
+
+	"github.com/HuskerMinion/techo5/echod/internal/feature/home"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/media"
+	"github.com/HuskerMinion/techo5/echod/internal/hardware/touch"
+	"github.com/HuskerMinion/techo5/echod/internal/layout"
+	"github.com/HuskerMinion/techo5/echod/internal/lib/fonts"
+	"github.com/HuskerMinion/techo5/echod/internal/lib/lyrics"
+)
+
+// The words' own page, karaoke style: the music panel's Lyrics tile (music_screen.go). The whole song's
+// timed words scroll by, the line being sung held a little above the middle and filled word by word as
+// it is sung: from the words' own times where the song has them (enhanced LRC), and spread over the
+// line by the words' lengths where it has only the line's. Between lines a long gap shows three dots
+// that fill as it passes.
+//
+// How it looks is the owner's: the fill (word by word, the whole line, or a glow), the size, left or
+// centered, the motion, the colour, the ground, how much the other lines show, the timing nudged
+// earlier or later, how smooth it moves, and whether the panel opens on the words. Chosen on the page
+// itself (the tune button) and kept in lyrics-look.json in the state directory.
+//
+// Drawing stays light on a two-core Show: each word is drawn once into a mask, and a frame only lays
+// those masks down in their colours (lyricsLayout), so scrolling and filling cost a copy, not a font.
+
+// lyricsView is a frame of the words' page.
+type lyricsView struct {
+	on, known  bool
+	lines      []lyrics.Line
+	pos        media.Position
+	hasPos     bool
+	look       lyricsLook
+	settings   bool
+	key        string // the song: title and artist
+	title, art string
+	opened     time.Time
+	rd         home.Radio
+}
+
+// lyricsLook is how the words look, by setting id; lyricsDefaults fills in what is not set.
+type lyricsLook map[string]string
+
+var lyricsDefaults = lyricsLook{
+	"style": "word", "size": "l", "align": "left", "motion": "smooth", "color": "cover",
+	"ground": "cover", "others": "dim", "offset": "0", "pace": "balanced", "auto": "off",
+}
+
+// lyricsSetting is one row of the page's settings: its choices, value and word.
+type lyricsSetting struct {
+	id, label string
+	opts      [][2]string
+}
+
+var lyricsSettings = []lyricsSetting{
+	{"style", "Fill", [][2]string{{"word", "Word"}, {"line", "Line"}, {"glow", "Glow"}}},
+	{"size", "Size", [][2]string{{"s", "S"}, {"m", "M"}, {"l", "L"}, {"xl", "XL"}}},
+	{"align", "Align", [][2]string{{"left", "Left"}, {"center", "Center"}}},
+	{"motion", "Motion", [][2]string{{"smooth", "Smooth"}, {"bounce", "Bounce"}, {"off", "Off"}}},
+	{"offset", "Timing", nil},
+	{"color", "Colour", [][2]string{{"cover", "Cover"}, {"amber", "Amber"}, {"white", "White"}, {"pink", "Pink"}, {"cyan", "Cyan"}}},
+	{"ground", "Background", [][2]string{{"cover", "Cover"}, {"dark", "Dark"}, {"black", "Black"}}},
+	{"others", "Other lines", [][2]string{{"dim", "Dim"}, {"faint", "Faint"}, {"off", "Hidden"}}},
+	{"pace", "Frame rate", [][2]string{{"smooth", "Smooth"}, {"balanced", "Normal"}, {"saver", "Saver"}}},
+	{"auto", "Open with panel", [][2]string{{"on", "On"}, {"off", "Off"}}},
+}
+
+// lyricsOffsetStep is what a tap on the timing's minus or plus moves the words by; lyricsOffsetMax
+// is as far as they go either way.
+const (
+	lyricsOffsetStep = 100
+	lyricsOffsetMax  = 3000
+)
+
+var lyricsStore struct {
+	sync.Mutex
+	look   lyricsLook
+	loaded bool
+}
+
+// lyricsLookPath is where the look is kept; a test keeps it elsewhere.
+var lyricsLookPath = func() string { return layout.StateDir + "/lyrics-look.json" }
+
+// currentLyricsLook is the look as saved, the defaults under it.
+func currentLyricsLook() lyricsLook {
+	lyricsStore.Lock()
+	defer lyricsStore.Unlock()
+	if !lyricsStore.loaded {
+		lyricsStore.loaded = true
+		lyricsStore.look = lyricsLook{}
+		if b, err := os.ReadFile(lyricsLookPath()); err == nil {
+			if err := json.Unmarshal(b, &lyricsStore.look); err != nil {
+				slog.Warn("lyrics look: unreadable, the defaults are used", "err", err)
+				lyricsStore.look = lyricsLook{}
+			}
+		}
+	}
+	out := lyricsLook{}
+	for k, v := range lyricsDefaults {
+		out[k] = v
+	}
+	for k, v := range lyricsStore.look {
+		if _, known := lyricsDefaults[k]; known {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// setLyricsLook saves one setting.
+func setLyricsLook(id, v string) {
+	currentLyricsLook()
+	lyricsStore.Lock()
+	lyricsStore.look[id] = v
+	b, _ := json.Marshal(lyricsStore.look)
+	lyricsStore.Unlock()
+	if err := os.WriteFile(lyricsLookPath(), b, 0o644); err != nil {
+		slog.Warn("lyrics look: saving failed", "err", err)
+	}
+}
+
+func (l lyricsLook) offset() time.Duration {
+	ms, _ := strconv.Atoi(l["offset"])
+	return time.Duration(min(max(ms, -lyricsOffsetMax), lyricsOffsetMax)) * time.Millisecond
+}
+
+func lyricsFill(rd home.Radio, pos media.Position, hasPos bool, now time.Time) *lyricsView {
+	v := &lyricsView{rd: rd, pos: pos, hasPos: hasPos, look: currentLyricsLook()}
+	v.on = home.LyricsOn()
+	v.lines, v.known = home.Get().LyricLines(rd)
+	v.key = rd.Title + "\x00" + rd.Artist
+	v.title, v.art = rd.Title, rd.Artist
+	musicUI.Lock()
+	v.settings, v.opened = musicUI.lyricsLook, musicUI.lyricsAt
+	musicUI.Unlock()
+	return v
+}
+
+// lyricsOpened is the words' page coming up: its entrance starts now.
+func lyricsOpened() {
+	musicUI.Lock()
+	musicUI.lyricsAt = time.Now()
+	musicUI.lyricsLook = false
+	musicUI.Unlock()
+}
+
+// lyricsNext is the words' pace: the owner's frame rate while they move, slow when they cannot.
+func lyricsNext(mv musicView, now time.Time) time.Duration {
+	v := mv.lyrics
+	if now.Sub(v.opened) < musicEnter {
+		return 33 * time.Millisecond
+	}
+	if v.settings || !v.hasPos || len(v.lines) == 0 || mv.paused || !mv.playing {
+		return time.Second
+	}
+	switch v.look["pace"] {
+	case "smooth":
+		return 33 * time.Millisecond
+	case "saver":
+		return 100 * time.Millisecond
+	}
+	return 50 * time.Millisecond
+}
+
+// lyWord is one word laid out: where it sits in its line, when it is sung, and its mask.
+type lyWord struct {
+	text       string
+	x, w, row  int
+	start, end time.Duration
+	mask, glow *image.Alpha
+}
+
+// lyLine is one line of the words laid out, in as many rows as it wraps to.
+type lyLine struct {
+	words    []lyWord
+	rows     int
+	top, h   int // from the top of the song, in pixels
+	at, end  time.Duration
+	gap      bool // a line with no words: a pause in the singing
+	nextAt   time.Duration
+	rowWidth []int
+}
+
+type lyLayout struct {
+	key        string
+	face       font.Face
+	rowH, asc  int
+	pad        int
+	lines      []lyLine
+	width      int
+	scroll     float64 // where the page is scrolled to now
+	from, to   float64 // the scroll moving from and to, since moved
+	moved      time.Time
+	active     int
+	activeAt   time.Time
+	maskBudget int
+}
+
+var lyricsSizes = map[string]float64{"s": 30, "m": 38, "l": 48, "xl": 60}
+
+// lyricsLayout lays the song's words out for the look, once per song and look.
+func (r *renderer) lyricsLayout(v *lyricsView) *lyLayout {
+	c := customCache(r, "lyrics-layout", func() *lyLayout { return &lyLayout{} })
+	in := r.s(40)
+	width := r.w - 2*in
+	key := fmt.Sprintf("%s|%s|%s|%d|%d|%s", v.key, v.look["size"], v.look["align"], width, len(v.lines), screenFont())
+	if c.key == key {
+		return c
+	}
+	*c = lyLayout{key: key, width: width, active: -1}
+	px := lyricsSizes[v.look["size"]]
+	if px == 0 {
+		px = 48
+	}
+	c.face = fontFace(screenFont(), true, float64(r.s(int(px))))
+	if c.face == nil {
+		return c
+	}
+	m := c.face.Metrics()
+	c.asc = m.Ascent.Ceil()
+	c.rowH = int(float64(m.Height.Ceil()) * 1.12)
+	c.pad = r.s(10)
+	space := r.width(c.face, " ")
+	y := 0
+	for i, l := range v.lines {
+		ll := lyLine{at: l.At, nextAt: l.At + 6*time.Second}
+		if i+1 < len(v.lines) {
+			ll.nextAt = v.lines[i+1].At
+		}
+		texts := strings.Fields(l.Text)
+		if len(l.Words) > 0 {
+			texts = texts[:0]
+			for _, w := range l.Words {
+				texts = append(texts, w.Text)
+			}
+		}
+		if len(texts) == 0 {
+			ll.gap = true
+			ll.end = ll.nextAt
+			ll.rows = 1
+			ll.top, ll.h = y, c.rowH*2/3
+			y += ll.h + c.rowH/3
+			c.lines = append(c.lines, ll)
+			continue
+		}
+		// When each word is sung: its own time where the song has them, spread by length otherwise over
+		// the time the line is likely sung for (not the whole gap to the next line, which may hold a
+		// pause): about 85ms a letter and a little more, never past the next line.
+		chars := 0
+		for _, t := range texts {
+			chars += utf8.RuneCountInString(t) + 1
+		}
+		gap := ll.nextAt - l.At
+		sung := min(time.Duration(float64(gap)*0.92), time.Duration(chars)*85*time.Millisecond+400*time.Millisecond)
+		sung = max(sung, min(gap, 600*time.Millisecond))
+		ll.end = l.At + sung
+		at := l.At
+		row, x := 0, 0
+		for wi, t := range texts {
+			w := r.width(c.face, t)
+			if x > 0 && x+w > width {
+				ll.rowWidth = append(ll.rowWidth, x-space)
+				row, x = row+1, 0
+			}
+			word := lyWord{text: t, x: x, w: w, row: row}
+			if len(l.Words) > 0 {
+				word.start = l.Words[wi].At
+				if wi+1 < len(l.Words) {
+					word.end = l.Words[wi+1].At
+				} else {
+					word.end = min(word.start+time.Duration(utf8.RuneCountInString(t)+2)*90*time.Millisecond, ll.nextAt)
+					ll.end = word.end
+				}
+			} else {
+				share := time.Duration(float64(sung) * float64(utf8.RuneCountInString(t)+1) / float64(chars))
+				word.start, word.end = at, at+share
+				at += share
+			}
+			ll.words = append(ll.words, word)
+			x += w + space
+		}
+		ll.rowWidth = append(ll.rowWidth, x-space)
+		ll.rows = row + 1
+		if v.look["align"] == "center" {
+			for wi := range ll.words {
+				ll.words[wi].x += (width - ll.rowWidth[ll.words[wi].row]) / 2
+			}
+		}
+		ll.top, ll.h = y, ll.rows*c.rowH
+		y += ll.h + c.rowH/3
+		c.lines = append(c.lines, ll)
+	}
+	return c
+}
+
+// wordMask is the word drawn once, white on nothing, with room round it for the glow.
+func (c *lyLayout) wordMask(w *lyWord) *image.Alpha {
+	if w.mask == nil {
+		m := image.NewAlpha(image.Rect(0, 0, w.w+2*c.pad, c.rowH+2*c.pad))
+		fonts.DrawString(m, image.Opaque, c.face, fixed.P(c.pad, c.pad+c.asc), w.text)
+		w.mask = m
+	}
+	return w.mask
+}
+
+// glowMask is the word's mask blurred, drawn under the word being sung in the glow style.
+func (c *lyLayout) glowMask(w *lyWord) *image.Alpha {
+	if w.glow == nil {
+		w.glow = lyBlur(lyBlur(c.wordMask(w), c.pad/2), c.pad/2)
+	}
+	return w.glow
+}
+
+// lyBlur is a mask blurred by a box rad pixels each way, across and then down.
+func lyBlur(src *image.Alpha, rad int) *image.Alpha {
+	if rad < 1 {
+		return src
+	}
+	b := src.Bounds()
+	w, h := b.Dx(), b.Dy()
+	tmp := make([]int, w*h)
+	n := 2*rad + 1
+	for y := range h {
+		sum := 0
+		for x := -rad; x <= rad; x++ {
+			if x >= 0 && x < w {
+				sum += int(src.Pix[y*src.Stride+x])
+			}
+		}
+		for x := range w {
+			tmp[y*w+x] = sum / n
+			if o := x - rad; o >= 0 {
+				sum -= int(src.Pix[y*src.Stride+o])
+			}
+			if o := x + rad + 1; o < w {
+				sum += int(src.Pix[y*src.Stride+o])
+			}
+		}
+	}
+	out := image.NewAlpha(b)
+	for x := range w {
+		sum := 0
+		for y := -rad; y <= rad; y++ {
+			if y >= 0 && y < h {
+				sum += tmp[y*w+x]
+			}
+		}
+		for y := range h {
+			out.Pix[y*out.Stride+x] = uint8(min(sum/n*2, 255))
+			if o := y - rad; o >= 0 {
+				sum -= tmp[o*w+x]
+			}
+			if o := y + rad + 1; o < h {
+				sum += tmp[o*w+x]
+			}
+		}
+	}
+	return out
+}
+
+// lyricsAccent is the fill's colour for the look.
+func lyricsAccent(look lyricsLook, pal musicPalette) color.RGBA {
+	switch look["color"] {
+	case "amber":
+		return shift(amber, 20)
+	case "white":
+		return fadeTo(white255, 1.00)
+	case "pink":
+		return color.RGBA{255, 128, 200, 255}
+	case "cyan":
+		return color.RGBA{112, 222, 255, 255}
+	}
+	return pal.accent
+}
+
+// fadeTo is c at a, premultiplied as image/draw wants.
+func fadeTo(c color.RGBA, a float64) color.RGBA {
+	a = min(max(a, 0), 1)
+	return color.RGBA{uint8(float64(c.R) * a), uint8(float64(c.G) * a), uint8(float64(c.B) * a), uint8(255 * a)}
+}
+
+// paintMask lays a mask down at x, y in c; only its part from x to clipX when clipX is above zero.
+func (r *renderer) paintMask(m *image.Alpha, x, y int, c color.RGBA, clipX int) {
+	if c.A == 0 {
+		return
+	}
+	b := m.Bounds().Add(image.Pt(x, y))
+	if clipX > 0 {
+		b.Max.X = min(b.Max.X, clipX)
+	}
+	b = b.Intersect(r.dst.Rect)
+	if b.Empty() {
+		return
+	}
+	draw.DrawMask(r.dst, b, image.NewUniform(c), image.Point{}, m, image.Pt(b.Min.X-x, b.Min.Y-y), draw.Over)
+}
+
+// lyricsHeader is the words' page's own top bar: back to the panel, the song, the look's button.
+const lyricsHeader = 64
+
+func (r *renderer) lyricsDraw(s scene, mv musicView) []customZone {
+	v := mv.lyrics
+	art := r.musicArtFor(mv.rd)
+	pal := art.pal
+	switch v.look["ground"] {
+	case "dark":
+		draw.Draw(r.dst, r.dst.Rect, image.NewUniform(color.RGBA{16, 16, 20, 255}), image.Point{}, draw.Src)
+	case "black":
+		draw.Draw(r.dst, r.dst.Rect, image.NewUniform(fadeTo(black255, 1.00)), image.Point{}, draw.Src)
+	default:
+		draw.Draw(r.dst, r.dst.Rect, art.ground, image.Point{}, draw.Src)
+	}
+	accent := lyricsAccent(v.look, pal)
+	ink := pal.ink
+	var zones []customZone
+
+	enter := easeOut(float64(s.now.Sub(v.opened)) / float64(musicEnter))
+	top := r.s(lyricsHeader)
+	note := ""
+	switch {
+	case !v.on:
+		note = "Lyrics are off. Tap to turn them on (the song's title and artist go to LRCLIB)."
+		zones = append(zones, customZone{r: image.Rect(0, top, r.w, r.h), kind: "lyrics", id: "enable"})
+	case mv.rd.Title == "":
+		note = tr("ui_nothing_playing")
+	case !v.known:
+		note = "Finding the words…"
+	case len(v.lines) == 0:
+		note = "No timed words for this song."
+	}
+	if note != "" {
+		y := r.h/2 - r.s(20)
+		for _, line := range r.wrap(r.title, note, r.w-r.s(120)) {
+			r.text(r.title, line, (r.w-r.width(r.title, line))/2, y, fadeTo(ink, 0.8*enter))
+			y += r.s(46)
+		}
+	} else {
+		r.lyricsWords(s, v, accent, ink, enter)
+	}
+
+	// The header over the words, the ground under it again, with a soft edge below.
+	ground := image.Image(art.ground)
+	switch v.look["ground"] {
+	case "dark":
+		ground = image.NewUniform(color.RGBA{16, 16, 20, 255})
+	case "black":
+		ground = image.NewUniform(fadeTo(black255, 1.00))
+	}
+	draw.Draw(r.dst, image.Rect(0, 0, r.w, top), ground, image.Point{}, draw.Src)
+	fade := r.s(36)
+	draw.DrawMask(r.dst, image.Rect(0, top, r.w, top+fade), ground, image.Pt(0, top), fadeMask(fade, true), image.Point{}, draw.Over)
+	draw.DrawMask(r.dst, image.Rect(0, r.h-fade, r.w, r.h), ground, image.Pt(0, r.h-fade), fadeMask(fade, false), image.Point{}, draw.Over)
+
+	side := r.s(48)
+	back := image.Rect(r.s(14), r.s(8), r.s(14)+side, r.s(8)+side)
+	glass := fadeTo(white255, 0.12)
+	r.fillRound(back, float64(side)/2, r.pressFill(back, glass, ink))
+	r.mdiIconIn("arrow-left", back, 28, ink)
+	zones = append(zones, customZone{r: back.Inset(-r.s(8)), kind: "lyrics", id: "back"})
+	look := image.Rect(r.w-r.s(14)-side, r.s(8), r.w-r.s(14), r.s(8)+side)
+	lf := glass
+	if v.settings {
+		lf = fadeTo(accent, 0.5)
+	}
+	r.fillRound(look, float64(side)/2, r.pressFill(look, lf, ink))
+	r.mdiIconIn("tune-variant", look, 28, ink)
+	zones = append(zones, customZone{r: look.Inset(-r.s(8)), kind: "lyrics", id: "look"})
+	words := v.title
+	if v.art != "" {
+		words += "  ·  " + v.art
+	}
+	x0 := back.Max.X + r.s(16)
+	r.text(r.small, r.clipTo(r.small, words, look.Min.X-x0-r.s(16)), x0, r.s(40), pal.quiet)
+
+	if v.settings {
+		zones = append(zones, r.lyricsSettingsDraw(v, accent, ink, pal)...)
+	}
+	return zones
+}
+
+// fadeMask is a band h pixels tall that goes from solid to nothing downwards (down) or upwards.
+var fadeMasks = map[[2]int]*image.Alpha{}
+
+func fadeMask(h int, down bool) *image.Alpha {
+	k := [2]int{h, 0}
+	if down {
+		k[1] = 1
+	}
+	if m, ok := fadeMasks[k]; ok {
+		return m
+	}
+	m := image.NewAlpha(image.Rect(0, 0, 1, h))
+	for y := range h {
+		f := float64(y) / float64(max(h-1, 1))
+		if down {
+			f = 1 - f
+		}
+		m.Pix[y*m.Stride] = uint8(255 * f * f)
+	}
+	// A mask one pixel wide is read across the whole band by repeating it: image/draw does not, so the
+	// band is as wide as any screen.
+	wide := image.NewAlpha(image.Rect(0, 0, 2048, h))
+	for y := range h {
+		for x := range 2048 {
+			wide.Pix[y*wide.Stride+x] = m.Pix[y*m.Stride]
+		}
+	}
+	fadeMasks[k] = wide
+	return wide
+}
+
+// lyricsWords draws the song's words, scrolled to the line being sung.
+func (r *renderer) lyricsWords(s scene, v *lyricsView, accent, ink color.RGBA, enter float64) {
+	c := r.lyricsLayout(v)
+	if c.face == nil || len(c.lines) == 0 {
+		return
+	}
+	at := time.Duration(-1)
+	if v.hasPos {
+		at = v.pos.Now(s.now) + v.look.offset()
+	}
+	// The line being sung: the last to have started.
+	active := -1
+	for i, l := range c.lines {
+		if at >= l.at {
+			active = i
+		}
+	}
+	in := r.s(40)
+	top := r.s(lyricsHeader)
+	anchor := top + (r.h-top)*36/100
+
+	// Where the page is scrolled to: the line being sung on the anchor, moving there smoothly.
+	target := 0.0
+	if active >= 0 {
+		l := c.lines[active]
+		target = float64(l.top + l.h/2 - anchor + top)
+	}
+	smooth := v.look["motion"] != "off"
+	if active != c.active {
+		lit := s.now
+		if c.active < 0 || !smooth {
+			// The page coming up on a line already being sung shows it lit, not lighting.
+			c.scroll, c.from, c.to = target, target, target
+			if c.active < 0 {
+				lit = s.now.Add(-time.Second)
+			}
+		} else {
+			c.from, c.to = c.scroll, target
+		}
+		c.active, c.activeAt, c.moved = active, lit, s.now
+	}
+	if c.to != target { // the look or the song moved under it
+		c.from, c.to, c.moved = c.scroll, target, s.now
+	}
+	k := easeOut(float64(s.now.Sub(c.moved)) / float64(420*time.Millisecond))
+	c.scroll = c.from + (c.to-c.from)*k
+	base := top - int(math.Round(c.scroll)) + int(float64(r.s(30))*(1-enter))
+
+	others := 0.42
+	switch v.look["others"] {
+	case "faint":
+		others = 0.2
+	case "off":
+		others = 0
+	}
+	style := v.look["style"]
+	bounce := v.look["motion"] == "bounce"
+	lit := easeOut(float64(s.now.Sub(c.activeAt)) / float64(260*time.Millisecond))
+
+	for i := range c.lines {
+		l := &c.lines[i]
+		y0 := base + l.top
+		if y0+l.h < top-c.rowH || y0 > r.h {
+			continue
+		}
+		dist := math.Abs(float64(i - active))
+		if active < 0 {
+			dist = float64(i + 1)
+		}
+		alpha := others * max(1-0.14*(dist-1), 0.35) * enter
+		if l.gap {
+			if i == active && at < l.nextAt {
+				r.lyricsDots(l, in, y0, at, accent, ink, s.now, enter)
+			}
+			continue
+		}
+		sung := i == active && at < l.end+400*time.Millisecond
+		past := i < active
+		for wi := range l.words {
+			w := &l.words[wi]
+			m := c.wordMask(w)
+			x, y := in+w.x-c.pad, y0+w.row*c.rowH-c.pad
+			if i != active {
+				a := alpha
+				if past && dist <= 1 {
+					a = max(a, others*0.9) * (1 - 0.4*lit) // the line just sung lets go as the next lights
+				}
+				r.paintMask(m, x, y, fadeTo(ink, a), 0)
+				continue
+			}
+			// The line being sung: unsung words softly, sung ones in the fill, the word being sung
+			// filled as far as it has got.
+			f := 0.0
+			switch {
+			case at >= w.end:
+				f = 1
+			case at > w.start:
+				f = float64(at-w.start) / float64(max(w.end-w.start, time.Millisecond))
+			}
+			if style == "line" {
+				f = lit
+			}
+			if !sung && style != "line" {
+				f = 1
+			}
+			if bounce && f > 0 && f < 1 {
+				y -= int(math.Round(math.Sin(f*math.Pi) * float64(r.s(5))))
+			}
+			r.paintMask(m, x, y, fadeTo(ink, 0.55*enter), 0)
+			if f <= 0 {
+				continue
+			}
+			if style == "glow" {
+				g := c.glowMask(w)
+				r.paintMask(g, x, y, fadeTo(accent, 0.55*min(f*3, 1)*enter), 0)
+			}
+			clip := 0
+			if f < 1 {
+				clip = x + c.pad + int(math.Round(float64(w.w)*f))
+			}
+			r.paintMask(m, x, y, fadeTo(accent, enter), clip)
+		}
+	}
+}
+
+// lyricsDots is a pause in the singing: three dots that light one by one as it passes, breathing.
+func (r *renderer) lyricsDots(l *lyLine, in, y0 int, at time.Duration, accent, ink color.RGBA, now time.Time, enter float64) {
+	f := min(max(float64(at-l.at)/float64(max(l.nextAt-l.at, time.Second)), 0), 1)
+	breathe := 1 + 0.12*math.Sin(float64(now.UnixMilli())/260)
+	rad := int(float64(r.s(9)) * breathe)
+	gap := r.s(34)
+	x := in + r.s(10)
+	cy := y0 + l.h/2
+	for d := range 3 {
+		part := min(max(f*3-float64(d), 0), 1)
+		r.disc(x+d*gap, cy, rad, fadeTo(ink, 0.3*enter))
+		if part > 0 {
+			r.disc(x+d*gap, cy, rad, fadeTo(accent, part*enter))
+		}
+	}
+}
+
+// lyricsSettingsDraw is the look's settings over the words: two columns of rows, each a word over its
+// choices, all on one screen.
+func (r *renderer) lyricsSettingsDraw(v *lyricsView, accent, ink color.RGBA, pal musicPalette) []customZone {
+	var zones []customZone
+	top := r.s(lyricsHeader) + r.s(4)
+	area := image.Rect(r.s(12), top, r.w-r.s(12), r.h-r.s(10))
+	r.fillRound(area, float64(r.s(22)), fadeTo(black255, 0.9))
+	// Taps on the panel that miss a choice are the panel's, not the words' under it.
+	zones = append(zones, customZone{r: area, kind: "lyrics", id: "panel"})
+	cols := 2
+	per := (len(lyricsSettings) + cols - 1) / cols
+	colW := (area.Dx() - r.s(20)*(cols+1)) / cols
+	rowH := (area.Dy() - r.s(12)) / per
+	chipH := r.s(42)
+	for i, st := range lyricsSettings {
+		col, row := i/per, i%per
+		x := area.Min.X + r.s(20) + col*(colW+r.s(20))
+		y := area.Min.Y + r.s(8) + row*rowH
+		r.text(r.micro, st.label, x+r.s(4), y+r.s(20), pal.quiet)
+		cy := y + r.s(28)
+		if st.id == "offset" {
+			ms, _ := strconv.Atoi(v.look["offset"])
+			label := fmt.Sprintf("%+.1f s", float64(ms)/1000)
+			if ms == 0 {
+				label = "In time"
+			}
+			bw := r.s(64)
+			minus := image.Rect(x, cy, x+bw, cy+chipH)
+			plus := image.Rect(x+colW-bw, cy, x+colW, cy+chipH)
+			mid := image.Rect(minus.Max.X+r.s(8), cy, plus.Min.X-r.s(8), cy+chipH)
+			for _, b := range []image.Rectangle{minus, plus} {
+				f := r.pressFill(b, fadeTo(white255, 0.13), ink)
+				r.fillRound(b, float64(chipH)/2, f)
+			}
+			r.mdiIconIn("minus", minus, 24, ink)
+			r.mdiIconIn("plus", plus, 24, ink)
+			mf := r.pressFill(mid, fadeTo(white255, 0.05), ink)
+			r.fillRound(mid, float64(chipH)/2, mf)
+			r.text(r.small, label, mid.Min.X+(mid.Dx()-r.width(r.small, label))/2, cy+chipH/2+r.s(8), ink)
+			zones = append(zones,
+				customZone{r: minus, kind: "lyrics", id: "set:offset:-"},
+				customZone{r: plus, kind: "lyrics", id: "set:offset:+"},
+				customZone{r: mid, kind: "lyrics", id: "set:offset:0"})
+			continue
+		}
+		n := len(st.opts)
+		gap := r.s(8)
+		cw := (colW - gap*(n-1)) / n
+		for j, o := range st.opts {
+			b := image.Rect(x+j*(cw+gap), cy, x+j*(cw+gap)+cw, cy+chipH)
+			on := v.look[st.id] == o[0]
+			fill, fg := fadeTo(white255, 0.10), ink
+			if on {
+				fill, fg = accent, color.RGBA{18, 18, 22, 255}
+			}
+			fill = r.pressFill(b, fill, fg)
+			r.fillRound(b, float64(chipH)/2, fill)
+			if st.id == "color" {
+				// A swatch is the choice: the cover's own colour for Cover.
+				sw := lyricsAccent(lyricsLook{"color": o[0]}, pal)
+				cx, cy := b.Min.X+cw/2, b.Min.Y+chipH/2
+				if on {
+					r.disc(cx, cy, r.s(13), fg)
+				}
+				r.disc(cx, cy, r.s(10), sw)
+				if o[0] == "cover" {
+					r.mdiIconIn("image", image.Rect(cx-r.s(9), cy-r.s(9), cx+r.s(9), cy+r.s(9)), 14, color.RGBA{18, 18, 22, 255})
+				}
+			} else {
+				face := r.small
+				if r.width(face, o[1]) > cw-r.s(12) {
+					face = r.micro
+				}
+				r.text(face, o[1], b.Min.X+(cw-r.width(face, o[1]))/2, b.Min.Y+chipH/2+r.s(8), fg)
+			}
+			zones = append(zones, customZone{r: b, kind: "lyrics", id: "set:" + st.id + ":" + o[0]})
+		}
+	}
+	return zones
+}
+
+func lyricsGesture(d *Display, g touch.Gesture, at image.Point) {
+	musicUI.Lock()
+	settings := musicUI.lyricsLook
+	musicUI.Unlock()
+	back := func() {
+		musicUI.Lock()
+		if musicUI.lyricsLook {
+			musicUI.lyricsLook = false
+		} else {
+			musicUI.lyricsUp = false
+			musicUI.opened = time.Now() // the panel comes back with its entrance
+		}
+		musicUI.Unlock()
+		d.wake()
+	}
+	switch g.Kind {
+	case touch.Hold:
+		touch.Get().Unfollow() // nothing here is dragged: the finger is a swipe
+	case touch.SwipeDown, touch.SwipeRight:
+		back()
+	case touch.Tap:
+		// The zones are tried from the last drawn, so a choice wins over the panel under it.
+		z, ok := customZoneAt(at)
+		if !ok || z.kind != "lyrics" {
+			if settings {
+				back()
+			}
+			return
+		}
+		switch {
+		case z.id == "back":
+			back()
+		case z.id == "look":
+			musicUI.Lock()
+			musicUI.lyricsLook = !musicUI.lyricsLook
+			musicUI.Unlock()
+		case z.id == "enable":
+			home.Get().SetLyricsOn(true)
+		case strings.HasPrefix(z.id, "set:"):
+			parts := strings.SplitN(z.id, ":", 3)
+			id, val := parts[1], parts[2]
+			if id == "offset" {
+				ms, _ := strconv.Atoi(currentLyricsLook()["offset"])
+				switch val {
+				case "-":
+					ms -= lyricsOffsetStep
+				case "+":
+					ms += lyricsOffsetStep
+				default:
+					ms = 0
+				}
+				val = strconv.Itoa(min(max(ms, -lyricsOffsetMax), lyricsOffsetMax))
+			}
+			setLyricsLook(id, val)
+		}
+		d.wake()
+	}
+}

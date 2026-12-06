@@ -103,6 +103,25 @@ func (f *Feature) LyricNow(r Radio, now time.Time) (Lyric, bool) {
 	return l, true
 }
 
+// LyricLines is the whole song's timed words, for the words' own page, with the same rules as LyricNow:
+// none while the switch is off or the song is not looked up yet (which this starts); known says an
+// answer is in, so an empty list then means the song has no timed words.
+func (f *Feature) LyricLines(r Radio) (lines []lyrics.Line, known bool) {
+	if !LyricsOn() || r.Title == "" || r.Artist == "" || r.Stand {
+		return nil, false
+	}
+	key := r.Title + "\x00" + r.Artist
+	lines, known = cachedLyrics(key)
+	if !known {
+		var dur time.Duration
+		if pos, ok := TrackPosition(r); ok {
+			dur = pos.Dur
+		}
+		f.lookUpLyrics(key, r.Title, r.Artist, r.Album, dur)
+	}
+	return lines, known
+}
+
 // TrackPosition is where the song on the page is, from whoever is playing it.
 func TrackPosition(r Radio) (media.Position, bool) {
 	if r.Followed {

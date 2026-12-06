@@ -573,6 +573,7 @@ func (s *session) noticed(st protocol.ServerStateMessage) {
 	}
 	changed := s.meta.merge(st.Metadata)
 	s.progress(st.Metadata)
+	media.SetQueueMode(st.Metadata.Shuffle, st.Metadata.Repeat)
 	if !changed {
 		return
 	}
