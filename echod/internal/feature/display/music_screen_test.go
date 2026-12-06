@@ -431,3 +431,19 @@ func TestALyricsLookFileIsCheckedAsRead(t *testing.T) {
 		}
 	}
 }
+
+// A slider's percentage, at its widest, sits clear of the track and of the knob at the top.
+func TestASlidersNumberIsClearOfItsTrack(t *testing.T) {
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, showWide, showHigh)))
+	l := r.musicLayout()
+	for _, p := range [][2]image.Rectangle{{l.volPill, l.volTrack}, {l.brightPill, l.brightTr}} {
+		labelAt := p[0].Max.X - r.s(18) - r.width(r.small, "100%")
+		knob := r.s(15) // the knob held
+		if p[1].Max.X+knob >= labelAt {
+			t.Errorf("track ends at %d (+%d knob), the number starts at %d", p[1].Max.X, knob, labelAt)
+		}
+		if p[1].Dx() < r.s(120) {
+			t.Errorf("track only %dpx long", p[1].Dx())
+		}
+	}
+}

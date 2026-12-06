@@ -213,9 +213,15 @@ func (r *renderer) musicLayout() musicLayout {
 	half := (r.w - 2*in - r.s(14)) / 2
 	l.volPill = image.Rect(in, y0, in+half, y0+h)
 	l.brightPill = image.Rect(r.w-in-half, y0, r.w-in, y0+h)
+	// A track ends short of its percentage, right of it, by the widest it reads ("100%") and the knob's
+	// half, so neither the knob nor the line runs under the number.
+	label := r.s(76)
+	if r.small != nil {
+		label = r.s(18) + r.width(r.small, "100%") + r.s(24)
+	}
 	track := func(p image.Rectangle) image.Rectangle {
 		cy := p.Min.Y + p.Dy()/2
-		return image.Rect(p.Min.X+r.s(62), cy-r.s(5), p.Max.X-r.s(76), cy+r.s(5))
+		return image.Rect(p.Min.X+r.s(62), cy-r.s(5), p.Max.X-label, cy+r.s(5))
 	}
 	l.volTrack, l.brightTr = track(l.volPill), track(l.brightPill)
 
