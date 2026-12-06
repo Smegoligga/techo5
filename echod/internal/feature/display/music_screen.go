@@ -73,6 +73,7 @@ var musicUI struct {
 	lyricsUp   bool        // the words' page is up (lyrics_screen.go)
 	lyricsLook bool        // its settings are open
 	lyricsAt   time.Time   // when it came up
+	visiting   time.Time   // the queue or library opened from the panel: coming back is not up anew
 	swipeStart image.Point // where a finger handed back to the gestures came down
 }
 
@@ -105,7 +106,9 @@ func musicFill(d *Display, v *customView) {
 	d.mu.Unlock()
 
 	musicUI.Lock()
-	if now.Sub(musicUI.lastFill) > 3*time.Second {
+	visiting := !musicUI.visiting.IsZero() && now.Sub(musicUI.visiting) < 10*time.Minute
+	musicUI.visiting = time.Time{}
+	if now.Sub(musicUI.lastFill) > 3*time.Second && !visiting {
 		// Up anew: its entrance plays, nothing is held, and the words come up with it when that is
 		// the owner's choice and there is a song to show them for.
 		musicUI.opened, musicUI.drag, musicUI.lyricsLook = now, "", false
@@ -123,6 +126,12 @@ func musicFill(d *Display, v *customView) {
 	}
 	lyricsUp := musicUI.lyricsUp
 	musicUI.Unlock()
+	if mv.playing && !mv.paused {
+		// A song playing is somebody listening, and the words are read, not touched: the panel stays.
+		d.mu.Lock()
+		d.customs.touched = now
+		d.mu.Unlock()
+	}
 	if lyricsUp {
 		mv.lyrics = lyricsFill(rd, mv.pos, mv.hasPos, now)
 	}
@@ -471,7 +480,6 @@ func musicDraw(r *renderer, s scene) []customZone {
 	}
 	art := r.musicArtFor(mv.rd)
 	pal := art.pal
-	draw.Draw(r.dst, r.dst.Rect, art.ground, image.Point{}, draw.Src)
 	l := r.musicLayout()
 
 	// The entrance: everything rises a little and the lower rows follow the upper, settling as one.
@@ -481,6 +489,71 @@ func musicDraw(r *renderer, s scene) []customZone {
 		return int(float64(r.s(36)) * (1 - k))
 	}
 
+	// The page but for what moves is kept once it has come up, and drawn again only when what it shows
+	// changes: the frames a playing song asks for then cost a copy and the bar.
+	keep := customCache(r, "music-page", func() *musicKept { return &musicKept{} })
+	key := ""
+	if t >= 1.3 && !r.press.on {
+		key = musicPageKey(s, mv)
+	}
+	var zones []customZone
+	if key != "" && key == keep.key && keep.page != nil && keep.page.Rect == r.dst.Rect {
+		draw.Draw(r.dst, r.dst.Rect, keep.page, image.Point{}, draw.Src)
+		zones = append(zones, keep.zones...)
+	} else {
+		zones = r.musicPage(s, mv, art, l, lift)
+		keep.key = key
+		if key != "" {
+			if keep.page == nil || keep.page.Rect != r.dst.Rect {
+				keep.page = image.NewRGBA(r.dst.Rect)
+			}
+			copy(keep.page.Pix, r.dst.Pix)
+			keep.zones = append(keep.zones[:0], zones...)
+		}
+	}
+	// What moves, over the kept page: where the song is and the sliders' levels.
+	soff := image.Pt(0, lift(3))
+	r.musicSliderLevel(l.volPill.Add(soff), l.volTrack.Add(soff), mv.vol.level, mv.drag == "vol", pal)
+	r.musicSliderLevel(l.brightPill.Add(soff), l.brightTr.Add(soff), float64(mv.bright)/100, mv.drag == "bright", pal)
+	// Where the song is.
+	bar := l.bar.Add(image.Pt(0, lift(1)))
+	if mv.hasPos && mv.pos.Dur > 0 {
+		el := mv.pos.Now(s.now)
+		f := min(max(float64(el)/float64(mv.pos.Dur), 0), 1)
+		r.fillRound(bar, float64(bar.Dy())/2, fadeTo(white255, 0.18))
+		on := image.Rect(bar.Min.X, bar.Min.Y, bar.Min.X+int(float64(bar.Dx())*f), bar.Max.Y)
+		if on.Dx() > 0 {
+			r.fillRound(on, float64(on.Dy())/2, pal.accent)
+		}
+		r.disc(on.Max.X, (bar.Min.Y+bar.Max.Y)/2, r.s(7), pal.ink)
+		ty := bar.Max.Y + r.s(22)
+		r.text(r.micro, musicTime(el), bar.Min.X, ty, pal.quiet)
+		total := musicTime(mv.pos.Dur)
+		r.text(r.micro, total, bar.Max.X-r.width(r.micro, total), ty, pal.quiet)
+	}
+
+	return zones
+}
+
+// musicKept is the panel's page as last drawn, but for what moves (musicDraw).
+type musicKept struct {
+	key   string
+	page  *image.RGBA
+	zones []customZone
+}
+
+// musicPageKey is everything the kept page shows: two frames with the same key draw the same page.
+func musicPageKey(s scene, mv musicView) string {
+	rd := mv.rd
+	return fmt.Sprintf("%s|%s|%s|%s|%p|%v%v|%v%s%v|%s|%v%v%v|%s|%s|%s|%v", rd.Title, rd.Artist, rd.Now, rd.Chosen, rd.Thumb,
+		mv.playing, mv.paused, mv.shuffle, mv.repeat, mv.modeKnown, musicSleepLeft(mv.sleepLeft), mv.faved, mv.queue, mv.library,
+		musicVolIcon(mv), s.now.Format("15:04"), screenFont(), config.Get().Screen.Auto)
+}
+
+// musicPage draws the panel but for what moves, and returns its zones.
+func (r *renderer) musicPage(s scene, mv musicView, art *musicArt, l musicLayout, lift func(int) int) []customZone {
+	pal := art.pal
+	draw.Draw(r.dst, r.dst.Rect, art.ground, image.Point{}, draw.Src)
 	summary := tr("ui_nothing_playing")
 	if mv.rd.Title != "" || mv.rd.Now != "" {
 		summary = mv.rd.Now
@@ -537,23 +610,6 @@ func musicDraw(r *renderer, s scene) []customZone {
 		r.text(r.body, r.clipTo(r.body, mv.rd.Artist, width), x, y-r.s(6), pal.quiet)
 	}
 
-	// Where the song is.
-	bar := l.bar.Add(image.Pt(0, lift(1)))
-	if mv.hasPos && mv.pos.Dur > 0 {
-		el := mv.pos.Now(s.now)
-		f := min(max(float64(el)/float64(mv.pos.Dur), 0), 1)
-		r.fillRound(bar, float64(bar.Dy())/2, fadeTo(white255, 0.18))
-		on := image.Rect(bar.Min.X, bar.Min.Y, bar.Min.X+int(float64(bar.Dx())*f), bar.Max.Y)
-		if on.Dx() > 0 {
-			r.fillRound(on, float64(on.Dy())/2, pal.accent)
-		}
-		r.disc(on.Max.X, (bar.Min.Y+bar.Max.Y)/2, r.s(7), pal.ink)
-		ty := bar.Max.Y + r.s(22)
-		r.text(r.micro, musicTime(el), bar.Min.X, ty, pal.quiet)
-		total := musicTime(mv.pos.Dur)
-		r.text(r.micro, total, bar.Max.X-r.width(r.micro, total), ty, pal.quiet)
-	}
-
 	// The buttons.
 	off := image.Pt(0, lift(2))
 	glass := fadeTo(white255, 0.10)
@@ -595,21 +651,13 @@ func musicDraw(r *renderer, s scene) []customZone {
 
 	// The sliders.
 	soff := image.Pt(0, lift(3))
-	volIcon := "volume-high"
-	switch {
-	case mv.vol.muted || mv.vol.level == 0:
-		volIcon = "volume-off"
-	case mv.vol.level < 0.34:
-		volIcon = "volume-low"
-	case mv.vol.level < 0.67:
-		volIcon = "volume-medium"
-	}
-	r.musicSlider(l.volPill.Add(soff), l.volTrack.Add(soff), volIcon, mv.vol.level, mv.drag == "vol", pal)
+	volIcon := musicVolIcon(mv)
+	r.musicSliderPill(l.volPill.Add(soff), volIcon, pal)
 	brightIcon := "brightness-6"
 	if config.Get().Screen.Auto {
 		brightIcon = "brightness-auto"
 	}
-	r.musicSlider(l.brightPill.Add(soff), l.brightTr.Add(soff), brightIcon, float64(mv.bright)/100, mv.drag == "bright", pal)
+	r.musicSliderPill(l.brightPill.Add(soff), brightIcon, pal)
 
 	// The tiles.
 	toff := image.Pt(0, lift(4))
@@ -662,12 +710,29 @@ func musicDraw(r *renderer, s scene) []customZone {
 	return zones
 }
 
-// musicSlider is one of the two sliders: a pill of glass, the icon at its left, the track and its knob,
-// the level as a percentage at its right. The knob grows while a finger is on it.
-func (r *renderer) musicSlider(pill, track image.Rectangle, icon string, level float64, held bool, pal musicPalette) {
-	level = min(max(level, 0), 1)
+// musicVolIcon is the speaker for the level: off, low, medium or high.
+func musicVolIcon(mv musicView) string {
+	switch {
+	case mv.vol.muted || mv.vol.level == 0:
+		return "volume-off"
+	case mv.vol.level < 0.34:
+		return "volume-low"
+	case mv.vol.level < 0.67:
+		return "volume-medium"
+	}
+	return "volume-high"
+}
+
+// musicSliderPill is a slider's pill of glass and its icon, the part that stays put.
+func (r *renderer) musicSliderPill(pill image.Rectangle, icon string, pal musicPalette) {
 	r.fillRound(pill, float64(pill.Dy())/2, fadeTo(white255, 0.10))
 	r.mdiIconIn(icon, image.Rect(pill.Min.X+r.s(12), pill.Min.Y, pill.Min.X+r.s(52), pill.Max.Y), 28, pal.ink)
+}
+
+// musicSliderLevel is the part of a slider that moves: the track, its knob, which grows while a finger
+// is on it, and the level as a percentage.
+func (r *renderer) musicSliderLevel(pill, track image.Rectangle, level float64, held bool, pal musicPalette) {
+	level = min(max(level, 0), 1)
 	r.fillRound(track, float64(track.Dy())/2, fadeTo(white255, 0.20))
 	fill := int(float64(track.Dx()) * level)
 	if fill > 0 {
@@ -713,18 +778,23 @@ func musicSleepLeft(d time.Duration) string {
 	return fmt.Sprintf("%d min", int(d/time.Minute)+1)
 }
 
-// musicSliderAt is the slider whose reach p is in, and its level there: the pill end to end, with a
-// little room above and below.
+// musicSliderAt is the slider whose track p is on, and its level there: the track end to end and a
+// knob's width past either end, the pill's height. The icon and the percentage beside it are not the
+// slider's, so a tap on them sets nothing.
 func (r *renderer) musicSliderAt(p image.Point) (string, float64, bool) {
 	l := r.musicLayout()
+	knob := r.s(18)
+	reach := func(pill, track image.Rectangle) bool {
+		return p.Y >= pill.Min.Y && p.Y < pill.Max.Y && p.X >= track.Min.X-knob && p.X < track.Max.X+knob
+	}
 	level := func(t image.Rectangle) float64 {
 		f := float64(p.X-t.Min.X) / float64(max(t.Dx(), 1))
 		return min(max(f, 0), 1)
 	}
 	switch {
-	case p.In(l.volPill.Inset(-r.s(6))):
+	case reach(l.volPill, l.volTrack):
 		return "vol", level(l.volTrack), true
-	case p.In(l.brightPill.Inset(-r.s(6))):
+	case reach(l.brightPill, l.brightTr):
 		return "bright", level(l.brightTr), true
 	}
 	return "", 0, false
@@ -860,10 +930,11 @@ func (d *Display) musicTap(id string) {
 		musicUI.lyricsUp = true
 		musicUI.Unlock()
 		lyricsOpened()
-	case "queue":
-		d.reopenLibrary(true)
-	case "library":
-		d.reopenLibrary(false)
+	case "queue", "library":
+		musicUI.Lock()
+		musicUI.visiting = time.Now()
+		musicUI.Unlock()
+		d.reopenLibrary(id == "queue")
 	case "sleep":
 		chooseSleep((sleepIndex() + 1) % len(sleepChoices))
 	case "star":

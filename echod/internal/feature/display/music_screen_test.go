@@ -178,7 +178,7 @@ func TestTheSlidersFollowTheFinger(t *testing.T) {
 	for _, c := range []struct {
 		x    int
 		want float64
-	}{{l.volTrack.Min.X, 0}, {l.volTrack.Max.X, 1}, {(l.volTrack.Min.X + l.volTrack.Max.X) / 2, 0.5}, {l.volPill.Min.X + 2, 0}} {
+	}{{l.volTrack.Min.X, 0}, {l.volTrack.Max.X, 1}, {(l.volTrack.Min.X + l.volTrack.Max.X) / 2, 0.5}, {l.volTrack.Min.X - 10, 0}} {
 		which, level, ok := r.musicSliderAt(image.Pt(c.x, cy))
 		if !ok || which != "vol" || level < c.want-0.01 || level > c.want+0.01 {
 			t.Errorf("at x=%d: %q %.2f %v, want vol %.2f", c.x, which, level, ok, c.want)
@@ -186,6 +186,13 @@ func TestTheSlidersFollowTheFinger(t *testing.T) {
 	}
 	if which, _, ok := r.musicSliderAt(image.Pt((l.brightTr.Min.X+l.brightTr.Max.X)/2, cy)); !ok || which != "bright" {
 		t.Errorf("the brightness slider is not under its track: %q", which)
+	}
+	// The percentage and the icon beside a track are not the slider's: a tap there sets nothing.
+	for name, p := range map[string]image.Point{"percent": {l.volPill.Max.X - 30, cy}, "icon": {l.volPill.Min.X + 30, cy},
+		"below": {(l.volTrack.Min.X + l.volTrack.Max.X) / 2, l.volPill.Max.Y + 2}} {
+		if which, level, ok := r.musicSliderAt(p); ok {
+			t.Errorf("a tap on the %s sets %s to %.2f", name, which, level)
+		}
 	}
 	if _, _, ok := r.musicSliderAt(l.play.Min.Add(image.Pt(5, 5))); ok {
 		t.Error("the play button is taken for a slider")
@@ -212,4 +219,101 @@ func TestTheLyricsLookIsKept(t *testing.T) {
 	if l["style"] != "glow" || l["size"] != "l" || l["bogus"] != "" {
 		t.Errorf("look read back = %v", l)
 	}
+}
+
+// A swipe that opens or puts away the panel does not go on to change the volume with the rest of its
+// travel.
+func TestASwipeThatMovesAScreenLeavesTheVolume(t *testing.T) {
+	quietSwipes()
+	if !swipesQuiet() {
+		t.Fatal("the swipe's later notches are not quiet")
+	}
+	swipeQuiet.Store(time.Now().Add(-time.Millisecond).UnixNano())
+	if swipesQuiet() {
+		t.Fatal("swipes stay quiet after their time")
+	}
+}
+
+// How long a frame of the panel and of the words' page takes to draw: the Echo's cores are some
+// four to six times slower than a Pi 5's.
+func BenchmarkMusicPanel(b *testing.B) {
+	now := time.Now()
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, showWide, showHigh)))
+	mv := testMusicView(now)
+	for i := 0; b.Loop(); i++ {
+		musicDraw(r, musicScene(now.Add(time.Duration(i)*50*time.Millisecond), mv))
+	}
+}
+
+func BenchmarkLyricsPage(b *testing.B) {
+	now := time.Now()
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, showWide, showHigh)))
+	mv := testMusicView(now)
+	mv.lyrics = testLyricsView(now, nil)
+	for i := 0; b.Loop(); i++ {
+		musicDraw(r, musicScene(now.Add(time.Duration(i)*50*time.Millisecond), mv))
+	}
+}
+
+func BenchmarkLyricsGlow(b *testing.B) {
+	now := time.Now()
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, showWide, showHigh)))
+	mv := testMusicView(now)
+	mv.lyrics = testLyricsView(now, lyricsLook{"style": "glow", "ground": "black"})
+	for i := 0; b.Loop(); i++ {
+		musicDraw(r, musicScene(now.Add(time.Duration(i)*50*time.Millisecond), mv))
+	}
+}
+
+// A frame drawn over the kept page is the frame drawn whole: the panel and the words' page alike, the
+// words in every fill.
+func TestAKeptPageDrawsTheSameAsAWholeOne(t *testing.T) {
+	start := time.Date(2026, 12, 6, 23, 40, 0, 0, time.Local)
+	for _, look := range []lyricsLook{nil, {"style": "glow"}, {"style": "line", "motion": "bounce"}, {"others": "off", "ground": "black"}} {
+		for _, lyricsUp := range []bool{false, true} {
+			kept := newRenderer(image.NewRGBA(image.Rect(0, 0, showWide, showHigh)))
+			mv := testMusicView(start)
+			if lyricsUp {
+				mv.lyrics = testLyricsView(start, look)
+			}
+			// Frames until the page has settled and is kept, then one more over it.
+			var last scene
+			for i := range 30 {
+				last = musicScene(start.Add(time.Duration(i)*50*time.Millisecond), mv)
+				musicDraw(kept, last)
+			}
+			id := "music-page"
+			if lyricsUp {
+				id = "lyrics-page"
+			}
+			if customCache(kept, id, func() *musicKept { return &musicKept{} }).key == "" {
+				t.Fatalf("look %v, words %v: the page was never kept", look, lyricsUp)
+			}
+			whole := newRenderer(image.NewRGBA(image.Rect(0, 0, showWide, showHigh)))
+			if lyricsUp {
+				// The same song and the page already on the line, as the kept renderer's is.
+				c := whole.lyricsLayout(mv.lyrics)
+				k := kept.lyricsLayout(mv.lyrics)
+				c.active, c.activeAt, c.scroll, c.from, c.to, c.moved = k.active, k.activeAt, k.scroll, k.from, k.to, k.moved
+			} else {
+				mv.opened = start.Add(-time.Hour)
+			}
+			customCache(whole, "music-page", func() *musicKept { return &musicKept{} }).key = "none"
+			customCache(whole, "lyrics-page", func() *musicKept { return &musicKept{} }).key = "none"
+			musicDraw(whole, last)
+			if diff := countDiff(kept.dst, whole.dst); diff > 0 {
+				t.Errorf("look %v, words %v: %d pixels differ from the whole frame", look, lyricsUp, diff)
+			}
+		}
+	}
+}
+
+func countDiff(a, b *image.RGBA) int {
+	n := 0
+	for i := 0; i < len(a.Pix); i += 4 {
+		if a.Pix[i] != b.Pix[i] || a.Pix[i+1] != b.Pix[i+1] || a.Pix[i+2] != b.Pix[i+2] {
+			n++
+		}
+	}
+	return n
 }

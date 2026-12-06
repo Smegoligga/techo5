@@ -203,6 +203,7 @@ func (d *Display) openCustom(name string) bool {
 	d.calUntil, d.weatherUntil = time.Time{}, time.Time{}
 	d.sheet, d.dash, d.drawer, d.deckUp = false, false, false, false
 	d.mu.Unlock()
+	quietSwipes()
 	slog.Info("custom screen up", "screen", name)
 	d.wake()
 	return true
@@ -218,6 +219,7 @@ func (d *Display) closeCustom() {
 		d.customs.awayUntil = time.Now().Add(dashAway)
 	}
 	d.mu.Unlock()
+	quietSwipes()
 	slog.Info("custom screen closed")
 	d.wake()
 }

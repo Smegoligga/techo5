@@ -5,6 +5,7 @@ package display
 import (
 	"log/slog"
 	"math"
+	"sync/atomic"
 	"time"
 
 	esphome "github.com/ygelfand/go-esphome-device"
@@ -42,7 +43,7 @@ var adjustVolume = func(step int) { media.Get().Adjust(step) }
 // pageSwipeVolume is a swipe's step of the volume on the clock or a page its swipes reach, while
 // Swipe for volume is on: the followed player's on Now Playing showing one, this device's otherwise.
 func (d *Display) pageSwipeVolume(step int) {
-	if !volumeSwipeOn() {
+	if !volumeSwipeOn() || swipesQuiet() {
 		return
 	}
 	if d.nowPlayingUp() {
@@ -107,3 +108,14 @@ func setVolumeSwipe(s *esphome.Switch, on bool) {
 	s.Set(on)
 	slog.Info("setting changed", "setting", s.ObjectID, "using", on)
 }
+
+// swipeQuiet is until when a swipe's later notches change nothing: a screen opened or put away by a
+// swipe up or down hands the rest of that finger's travel to the page under it, which would otherwise
+// take it for the volume.
+var swipeQuiet atomic.Int64
+
+const swipeQuietFor = 700 * time.Millisecond
+
+func quietSwipes() { swipeQuiet.Store(time.Now().Add(swipeQuietFor).UnixNano()) }
+
+func swipesQuiet() bool { return time.Now().UnixNano() < swipeQuiet.Load() }

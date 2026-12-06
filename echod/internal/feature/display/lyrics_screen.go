@@ -211,6 +211,8 @@ type lyLayout struct {
 	moved      time.Time
 	active     int
 	activeAt   time.Time
+	at         time.Duration // where the song is, the timing's nudge in
+	base       int           // the top of the song on the screen now
 	maskBudget int
 }
 
@@ -446,6 +448,27 @@ func (r *renderer) lyricsDraw(s scene, mv musicView) []customZone {
 	case len(v.lines) == 0:
 		note = "No timed words for this song."
 	}
+	// Once the page has settled on a line, all of it but that line is kept, and until the next line a
+	// frame is a copy and the one line: the words fill several times a second on a busy two-core Show.
+	var c *lyLayout
+	settled := false
+	if note == "" {
+		c, settled = r.lyricsAdvance(s, v, enter)
+	}
+	keep := customCache(r, "lyrics-page", func() *musicKept { return &musicKept{} })
+	key := ""
+	if settled && !v.settings && !r.press.on {
+		key = fmt.Sprintf("%s|%d|%v|%s|%p|%dx%d", c.key, c.active, v.look, art.key, art.ground, r.w, r.h)
+	}
+	if key != "" && key == keep.key && keep.page != nil && keep.page.Rect == r.dst.Rect {
+		draw.Draw(r.dst, r.dst.Rect, keep.page, image.Point{}, draw.Src)
+		r.lyricsWords(s, v, c, accent, ink, enter, lyActive)
+		return append(zones, keep.zones...)
+	}
+	part := lyAll
+	if key != "" {
+		part = lyRest
+	}
 	if note != "" {
 		y := r.h/2 - r.s(20)
 		for _, line := range r.wrap(r.title, note, r.w-r.s(120)) {
@@ -453,21 +476,17 @@ func (r *renderer) lyricsDraw(s scene, mv musicView) []customZone {
 			y += r.s(46)
 		}
 	} else {
-		r.lyricsWords(s, v, accent, ink, enter)
+		r.lyricsWords(s, v, c, accent, ink, enter, part)
 	}
 
-	// The header over the words, the ground under it again, with a soft edge below.
-	ground := image.Image(art.ground)
-	switch v.look["ground"] {
-	case "dark":
-		ground = image.NewUniform(color.RGBA{16, 16, 20, 255})
-	case "black":
-		ground = image.NewUniform(fadeTo(black255, 1.00))
-	}
-	draw.Draw(r.dst, image.Rect(0, 0, r.w, top), ground, image.Point{}, draw.Src)
-	fade := r.s(36)
-	draw.DrawMask(r.dst, image.Rect(0, top, r.w, top+fade), ground, image.Pt(0, top), fadeMask(fade, true), image.Point{}, draw.Over)
-	draw.DrawMask(r.dst, image.Rect(0, r.h-fade, r.w, r.h), ground, image.Pt(0, r.h-fade), fadeMask(fade, false), image.Point{}, draw.Over)
+	// The header over the words, the ground under it again, with a soft edge below it and at the foot.
+	edges := r.lyricsEdges(v, art)
+	head := r.s(lyricsHeader)
+	solid := image.Rect(0, 0, r.w, head)
+	draw.Draw(r.dst, solid, edges.top, solid.Min, draw.Src) // solid under the header: a copy, not a blend
+	fading := image.Rect(0, head, r.w, edges.top.Rect.Max.Y)
+	draw.Draw(r.dst, fading, edges.top, fading.Min, draw.Over)
+	draw.Draw(r.dst, edges.foot.Rect, edges.foot, edges.foot.Rect.Min, draw.Over)
 
 	side := r.s(48)
 	back := image.Rect(r.s(14), r.s(8), r.s(14)+side, r.s(8)+side)
@@ -493,45 +512,75 @@ func (r *renderer) lyricsDraw(s scene, mv musicView) []customZone {
 	if v.settings {
 		zones = append(zones, r.lyricsSettingsDraw(v, accent, ink, pal)...)
 	}
+	keep.key = key
+	if key != "" {
+		if keep.page == nil || keep.page.Rect != r.dst.Rect {
+			keep.page = image.NewRGBA(r.dst.Rect)
+		}
+		copy(keep.page.Pix, r.dst.Pix)
+		keep.zones = append(keep.zones[:0], zones...)
+		r.lyricsWords(s, v, c, accent, ink, enter, lyActive)
+	}
 	return zones
 }
 
-// fadeMask is a band h pixels tall that goes from solid to nothing downwards (down) or upwards.
-var fadeMasks = map[[2]int]*image.Alpha{}
+// lyricsEdge is the ground over the top and the foot of the words' page, solid under the header and
+// fading out below it and above the foot, made once per song and ground: laid over the words as a
+// picture, which costs a copy, where a mask over the ground each frame cost several milliseconds.
+type lyricsEdge struct {
+	key       string
+	top, foot *image.RGBA
+}
 
-func fadeMask(h int, down bool) *image.Alpha {
-	k := [2]int{h, 0}
-	if down {
-		k[1] = 1
+func (r *renderer) lyricsEdges(v *lyricsView, art *musicArt) *lyricsEdge {
+	e := customCache(r, "lyrics-edges", func() *lyricsEdge { return &lyricsEdge{} })
+	key := fmt.Sprintf("%s|%s|%p|%dx%d", v.look["ground"], art.key, art.ground, r.w, r.h)
+	if e.key == key {
+		return e
 	}
-	if m, ok := fadeMasks[k]; ok {
-		return m
-	}
-	m := image.NewAlpha(image.Rect(0, 0, 1, h))
-	for y := range h {
-		f := float64(y) / float64(max(h-1, 1))
-		if down {
-			f = 1 - f
+	e.key = key
+	head, fade := r.s(lyricsHeader), r.s(36)
+	ground := func(x, y int) color.RGBA {
+		switch v.look["ground"] {
+		case "dark":
+			return color.RGBA{16, 16, 20, 255}
+		case "black":
+			return color.RGBA{0, 0, 0, 255}
 		}
-		m.Pix[y*m.Stride] = uint8(255 * f * f)
+		return art.ground.RGBAAt(x, y)
 	}
-	// A mask one pixel wide is read across the whole band by repeating it: image/draw does not, so the
-	// band is as wide as any screen.
-	wide := image.NewAlpha(image.Rect(0, 0, 2048, h))
-	for y := range h {
-		for x := range 2048 {
-			wide.Pix[y*wide.Stride+x] = m.Pix[y*m.Stride]
+	band := func(y0, y1 int, alpha func(y int) float64) *image.RGBA {
+		img := image.NewRGBA(image.Rect(0, y0, r.w, y1))
+		for y := y0; y < y1; y++ {
+			a := alpha(y)
+			for x := 0; x < r.w; x++ {
+				img.SetRGBA(x, y, fadeTo(ground(x, y), a))
+			}
 		}
+		return img
 	}
-	fadeMasks[k] = wide
-	return wide
+	e.top = band(0, head+fade, func(y int) float64 {
+		if y < head {
+			return 1
+		}
+		f := 1 - float64(y-head)/float64(fade)
+		return f * f
+	})
+	e.foot = band(r.h-fade, r.h, func(y int) float64 {
+		f := float64(y-(r.h-fade)) / float64(fade)
+		return f * f
+	})
+	return e
 }
 
 // lyricsWords draws the song's words, scrolled to the line being sung.
-func (r *renderer) lyricsWords(s scene, v *lyricsView, accent, ink color.RGBA, enter float64) {
+// lyricsAdvance moves the words' page on to s.now: the line being sung, and the page's scroll towards
+// it. It reports whether the page has settled: scrolled to the line, the line lit and the page up, so
+// that until the next line only the line being sung changes.
+func (r *renderer) lyricsAdvance(s scene, v *lyricsView, enter float64) (*lyLayout, bool) {
 	c := r.lyricsLayout(v)
 	if c.face == nil || len(c.lines) == 0 {
-		return
+		return c, false
 	}
 	at := time.Duration(-1)
 	if v.hasPos {
@@ -544,7 +593,6 @@ func (r *renderer) lyricsWords(s scene, v *lyricsView, accent, ink color.RGBA, e
 			active = i
 		}
 	}
-	in := r.s(40)
 	top := r.s(lyricsHeader)
 	anchor := top + (r.h-top)*36/100
 
@@ -571,9 +619,35 @@ func (r *renderer) lyricsWords(s scene, v *lyricsView, accent, ink color.RGBA, e
 	if c.to != target { // the look or the song moved under it
 		c.from, c.to, c.moved = c.scroll, target, s.now
 	}
-	k := easeOut(float64(s.now.Sub(c.moved)) / float64(420*time.Millisecond))
+	k := easeOut(float64(s.now.Sub(c.moved)) / float64(lyricsScroll))
 	c.scroll = c.from + (c.to-c.from)*k
-	base := top - int(math.Round(c.scroll)) + int(float64(r.s(30))*(1-enter))
+	c.at, c.base = at, top-int(math.Round(c.scroll))+int(float64(r.s(30))*(1-enter))
+	settled := k >= 1 && s.now.Sub(c.activeAt) >= lyricsLight && enter >= 1
+	return c, settled
+}
+
+// lyricsScroll is how long the page takes to scroll to the next line; lyricsLight how long a line
+// takes to light as it comes up.
+const (
+	lyricsScroll = 420 * time.Millisecond
+	lyricsLight  = 260 * time.Millisecond
+)
+
+// Which of the words lyricsWords draws.
+const (
+	lyAll    = iota
+	lyRest   // all but the line being sung: the page kept while it is sung
+	lyActive // only the line being sung
+)
+
+// lyricsWords draws the song's words, scrolled to the line being sung (lyricsAdvance).
+func (r *renderer) lyricsWords(s scene, v *lyricsView, c *lyLayout, accent, ink color.RGBA, enter float64, part int) {
+	if c.face == nil || len(c.lines) == 0 {
+		return
+	}
+	at, active, base := c.at, c.active, c.base
+	in := r.s(40)
+	top := r.s(lyricsHeader)
 
 	others := 0.42
 	switch v.look["others"] {
@@ -584,12 +658,15 @@ func (r *renderer) lyricsWords(s scene, v *lyricsView, accent, ink color.RGBA, e
 	}
 	style := v.look["style"]
 	bounce := v.look["motion"] == "bounce"
-	lit := easeOut(float64(s.now.Sub(c.activeAt)) / float64(260*time.Millisecond))
+	lit := easeOut(float64(s.now.Sub(c.activeAt)) / float64(lyricsLight))
 
 	for i := range c.lines {
+		if (part == lyRest && i == active) || (part == lyActive && i != active) {
+			continue
+		}
 		l := &c.lines[i]
 		y0 := base + l.top
-		if y0+l.h < top-c.rowH || y0 > r.h {
+		if y0+l.h <= top || y0 >= r.h { // under the header or below the screen
 			continue
 		}
 		dist := math.Abs(float64(i - active))
