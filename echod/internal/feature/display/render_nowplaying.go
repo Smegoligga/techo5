@@ -26,13 +26,17 @@ func (r *renderer) nowPlaying(s scene) {
 		// Over a cover the words look after themselves (readable.go): a soft patch under each line as dark
 		// as the picture there needs, and a dark edge round the letters. A bright cover left the time,
 		// the weather and who sings it all but gone.
+		// The buttons are their own ground, so they are drawn once, after: the words' first pass, which
+		// only finds where they go, drew their shadows for nothing.
 		r.readableOver(rd.Art, walnut, backgroundWash(rd), func() { r.nowPlayingWords(s, rd) })
+		r.transportRow(s)
 		return
 	}
 	r.nowPlayingWords(s, rd)
+	r.transportRow(s)
 }
 
-// nowPlayingWords is everything over the picture: the corners, the song and the buttons.
+// nowPlayingWords is the words over the picture: the corners and the song.
 func (r *renderer) nowPlayingWords(s scene, rd home.Radio) {
 	r.cornerClockDated(s)
 	r.weatherCornerAt(s, false) // the time has the top right here
@@ -69,8 +73,6 @@ func (r *renderer) nowPlayingWords(s scene, rd home.Radio) {
 	} else {
 		r.songLines(headline, sub)
 	}
-
-	r.transportRow(s)
 }
 
 // labelRow is the row over the song: what plays and from where, and to its right, when the song's
