@@ -378,9 +378,17 @@ func (s *session) grouped(g protocol.GroupUpdate) {
 	}
 	state := *g.PlaybackState
 	switch {
+	case state == "playing" && startedByItself(time.Now()):
+		// Music Assistant picking its queue up the moment the device is back, after a power cut, with
+		// nobody having asked: paused at once, and the screen asks whether to carry on (media.OfferResume).
+		slog.Info("sendspin: the server played as the device started; pausing it to ask first")
+		media.Get().RemoteState(state)
+		s.asks(media.TransportPause)
+		media.OfferResume()
 	case state == "playing":
 		// The server is playing, so nothing is held any more.
 		s.asked.Store("")
+		media.ResumeTaken()
 		media.Get().RemoteState(state)
 		media.PositionPlaying(true, time.Now())
 	case state == "paused":
@@ -973,3 +981,22 @@ func (s *session) leave(ctx context.Context) {
 }
 
 func micros() int64 { return time.Now().UnixMicro() }
+
+// daemonStarted is when this daemon began, and bootPlaySeen whether the server has played here since.
+var (
+	daemonStarted = time.Now()
+	bootPlaySeen  atomic.Bool
+)
+
+// bootPlayWithin is how soon after the daemon starts a play counts as the server's own resume: well
+// before anybody could have asked for music on a screen that is still coming up.
+const bootPlayWithin = 45 * time.Second
+
+// startedByItself is whether a play seen at now is the server resuming by itself as the device came up:
+// the first play since the daemon started, within bootPlayWithin of it.
+func startedByItself(now time.Time) bool {
+	if bootPlaySeen.Swap(true) {
+		return false
+	}
+	return now.Sub(daemonStarted) < bootPlayWithin
+}

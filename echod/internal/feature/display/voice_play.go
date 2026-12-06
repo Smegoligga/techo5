@@ -13,6 +13,7 @@ import (
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/hastate"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/home"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/media"
 )
 
 // A voice "play ..." can take a while: the song is looked up, then Music Assistant asks Spotify for it,
@@ -71,6 +72,9 @@ type voicePlayView struct {
 
 // voicePlayNow is the pill at now, and whether there is one.
 func voicePlayNow(now time.Time) (voicePlayView, bool) {
+	if v, ok := resumeOfferNow(now); ok {
+		return v, true
+	}
 	voicePlay.Lock()
 	defer voicePlay.Unlock()
 	st, at := voicePlay.state, voicePlay.at
@@ -222,4 +226,26 @@ func (r *renderer) voicePlayPill(s scene) {
 	}
 	r.text(r.small, line, tx, cy-r.s(4), ink)
 	r.text(r.micro, sub, tx, cy+r.s(22), fadeTo(white255, 0.7*k))
+}
+
+// resumeOfferNow is the pill after a restart whose music was paused to ask first (media.OfferResume):
+// the track's name and that play carries on, until it plays or the offer runs out.
+func resumeOfferNow(now time.Time) (voicePlayView, bool) {
+	since, ok := media.ResumeOffered(now)
+	if !ok {
+		return voicePlayView{}, false
+	}
+	if playing, paused := media.Get().RemotePlaying(); playing && !paused {
+		return voicePlayView{}, false
+	}
+	v := voicePlayView{icon: "play-circle-outline", since: since, sub: tr("resume_offer_tap"),
+		show: easeOut(min(float64(since)/float64(voicePlayEnter), 1))}
+	v.line = tr("resume_offer")
+	if t := home.Get().Radio().Title; t != "" {
+		v.line += " · " + t
+	}
+	if left := 20*time.Second - since; left < voicePlayLeave {
+		v.show = min(v.show, float64(left)/float64(voicePlayLeave))
+	}
+	return v, true
 }
