@@ -176,21 +176,46 @@ func currentLyricsLook() lyricsLook {
 				lyricsStore.look = lyricsLook{}
 			}
 		}
+		if lyricsStore.look == nil { // a file holding null
+			lyricsStore.look = lyricsLook{}
+		}
 	}
 	out := lyricsLook{}
 	for k, v := range lyricsDefaults {
 		out[k] = v
 	}
 	for k, v := range lyricsStore.look {
-		if _, known := lyricsDefaults[k]; known {
+		if lyricsValid(k, v) {
 			out[k] = v
 		}
 	}
 	return out
 }
 
+// lyricsValid is whether v is one of setting id's own choices: a file from another version, or edited
+// by hand, keeps only what this one can show.
+func lyricsValid(id, v string) bool {
+	if id == "offset" {
+		ms, err := strconv.Atoi(v)
+		return err == nil && ms >= -3000 && ms <= 3000
+	}
+	for _, st := range lyricsSettings {
+		if st.id == id {
+			for _, o := range st.opts {
+				if o[0] == v {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // setLyricsLook saves one setting.
 func setLyricsLook(id, v string) {
+	if !lyricsValid(id, v) {
+		return
+	}
 	currentLyricsLook()
 	lyricsStore.Lock()
 	lyricsStore.look[id] = v

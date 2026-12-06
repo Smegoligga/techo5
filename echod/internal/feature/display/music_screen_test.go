@@ -399,3 +399,35 @@ func TestAHeldSliderKeepsTheFinger(t *testing.T) {
 		}
 	}
 }
+
+// A saved look from another version, or a broken one, keeps only what this one can show, and a change
+// after it is still saved.
+func TestALyricsLookFileIsCheckedAsRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "look.json")
+	was := lyricsLookPath
+	lyricsLookPath = func() string { return path }
+	defer func() {
+		lyricsLookPath = was
+		lyricsStore.Lock()
+		lyricsStore.loaded, lyricsStore.look = false, nil
+		lyricsStore.Unlock()
+	}()
+	for _, file := range []string{"null", `{"size":"xxl","align":"center","offset":"99999","made":"up"}`, "{broken"} {
+		os.WriteFile(path, []byte(file), 0o644)
+		lyricsStore.Lock()
+		lyricsStore.loaded, lyricsStore.look = false, nil
+		lyricsStore.Unlock()
+		l := currentLyricsLook()
+		if l["size"] != lyricsDefaults["size"] || l["offset"] != "0" || l["made"] != "" {
+			t.Errorf("%s: read as %v", file, l)
+		}
+		if file[0] == '{' && file[1] == '"' && l["align"] != "center" {
+			t.Errorf("%s: a good setting was lost: %v", file, l)
+		}
+		setLyricsLook("size", "xl") // must not panic on a nil look
+		setLyricsLook("size", "huge")
+		if got := currentLyricsLook()["size"]; got != "xl" {
+			t.Errorf("%s: size after setting %q, want xl", file, got)
+		}
+	}
+}
