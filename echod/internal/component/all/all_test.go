@@ -213,6 +213,7 @@ var registered = []string{
 	"screen_weather_position",
 	"screen_glance_chip_size",
 	"screen_glance_with_music",
+	"screen_idle_screen", // offered once a custom screen is registered (the music panel)
 	"screen_ignores_room_lights",
 	"screen_language",
 	"screen_light_theme",
