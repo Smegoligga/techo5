@@ -486,3 +486,26 @@ func TestCorrectionsDoNotClick(t *testing.T) {
 		}
 	}
 }
+
+// A room that suddenly falls 64 ms behind (the card ran dry while the device was busy) catches up in
+// one snap, not six: the smoothed error first crosses the band at about a sixth of a sudden step, and
+// snapping only that much was six skips in a second and a half, each heard.
+func TestASuddenStallIsOneSnap(t *testing.T) {
+	o := listening(t)
+	late := int64(speaker.Rate * 64 / 1000)
+	o.now = func() int64 { return microsFor(late) }
+	snaps := 0
+	for range 400 {
+		before := o.corrected
+		o.Render(heard, frames(1))
+		if d := before - o.corrected; d > snapBand {
+			snaps++
+		}
+	}
+	if snaps != 1 {
+		t.Fatalf("%d snaps, want 1", snaps)
+	}
+	if o.corrected > -(late-2*driftBand) || o.corrected < -late-driftBand {
+		t.Fatalf("corrected %d frames, want about %d", o.corrected, -late)
+	}
+}

@@ -924,6 +924,7 @@ func (p *Player) Run(ctx context.Context) error {
 	upFor(cur)
 	var tone ultraTone
 
+	defer realtimePlayback()() // rtprio.go
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil

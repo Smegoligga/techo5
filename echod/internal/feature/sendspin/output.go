@@ -53,6 +53,9 @@ const (
 	// maxSnap is the largest correction that can be one, above which the anchor predates a change of
 	// clock rather than having drifted.
 	maxSnap = 2 * speaker.Rate
+
+	// snapWhole is the most one snap takes of a sudden error (see correct): 150 ms.
+	snapWhole = float64(speaker.Rate * 150 / 1000)
 )
 
 // out places this room's audio by output frame index. Arrival order cannot line two rooms up: a burst
@@ -334,16 +337,27 @@ func (o *out) correct(from uint64) {
 		return
 	}
 
+	// A snap takes the whole error at once when the room has really moved (off agrees with drift and is
+	// bigger): taking only the smoothed part, which first crosses the band at about a sixth of a sudden
+	// step, left a 64 ms stall to be won back as six 10 ms snaps in a second and a half, each one heard.
+	// Bounded by snapWhole so that the part the card already holds, still read at the old alignment for
+	// one tail after the snap (a few percent of it through driftGain), stays inside the band.
+	whole := func(d float64) int {
+		if (off > 0) == (d > 0) && math.Abs(off) > math.Abs(d) {
+			return int(math.Min(math.Abs(off), snapWhole))
+		}
+		return int(math.Abs(d))
+	}
 	switch {
 	case o.drift > snapBand:
-		n := int(o.drift)
+		n := whole(o.drift)
 		o.pcm = insertQuiet(o.pcm, n)
 		o.frame += uint64(n)
 		o.corrected += int64(n)
 		o.drift = 0
 		slog.Info("sendspin snapped later", "ms", n*1000/speaker.Rate)
 	case o.drift < -snapBand:
-		n := min(int(-o.drift), len(o.pcm)/speaker.Channels-1)
+		n := min(whole(o.drift), len(o.pcm)/speaker.Channels-1)
 		o.pcm = skipSmoothly(o.pcm, n)
 		o.frame -= uint64(n)
 		o.corrected -= int64(n)
