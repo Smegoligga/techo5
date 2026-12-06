@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/HuskerMinion/techo5/echod/internal/feature/voice"
 	"github.com/HuskerMinion/techo5/echod/internal/hardware/touch"
 	"github.com/HuskerMinion/techo5/echod/pkg/addonapi"
 )
@@ -138,10 +139,37 @@ func (r *paint) captionsTapped(p image.Point) bool {
 	return !r.captionsAt.Empty() && p.In(r.captionsAt)
 }
 
+// setNotForMeAt keeps where the captions' "Not for me" chip was drawn: empty for a frame with none.
+func (r *paint) setNotForMeAt(b image.Rectangle) {
+	r.zmu.Lock()
+	r.notForMeAt = b
+	r.zmu.Unlock()
+}
+
+// notForMeTapped is whether a tap at p landed on the chip as last drawn, with room for a finger.
+func (r *paint) notForMeTapped(p image.Point) bool {
+	r.zmu.Lock()
+	defer r.zmu.Unlock()
+	return !r.notForMeAt.Empty() && p.In(r.notForMeAt.Inset(-r.s(pressReach)))
+}
+
+// notForMe is what the chip does: the turn ends, and its wake is kept as a mistake.
+var notForMe = func() { voice.Get().NotForMe() }
+
 // captionsTap is a tap on the captions: it puts the words away, as a tap on an answer does, and is not
-// a tap on the page under them. Anywhere else the page has the tap.
+// a tap on the page under them. Anywhere else the page has the tap. On the "Not for me" chip it also
+// ends the turn as a wake by mistake.
 func (d *Display) captionsTap(g touch.Gesture) bool {
-	if g.Kind != touch.Tap || d.r == nil || !d.r.captionsTapped(image.Pt(g.X, g.Y)) {
+	if g.Kind != touch.Tap || d.r == nil {
+		return false
+	}
+	at := image.Pt(g.X, g.Y)
+	if d.r.notForMeTapped(at) {
+		notForMe()
+		d.clearAnswer()
+		return true
+	}
+	if !d.r.captionsTapped(at) {
 		return false
 	}
 	d.clearAnswer()

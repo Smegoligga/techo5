@@ -93,6 +93,8 @@ type paint struct {
 	// captionsAt is where a cue turn's captions were drawn in the frame last drawn, under zmu: empty
 	// while there are none (turn_cue.go).
 	captionsAt image.Rectangle
+	// notForMeAt is where the captions' "Not for me" chip was drawn, likewise (render_cue.go).
+	notForMeAt image.Rectangle
 	// captionsHad is whether the frame before this one had captions, and captionsFrom when the
 	// captions now up first came: they rise into place over captionsEnter (render_cue.go).
 	captionsHad  bool

@@ -186,6 +186,14 @@ func (r *renderer) cueMic(c color.RGBA, band image.Rectangle) {
 // color by day.
 func (r *renderer) captions(s scene, text string, ink color.RGBA) {
 	width := r.w - 2*r.margin
+	// While the turn runs, a "Not for me" chip at the card's right for a wake on talk that was not for
+	// the device (notForMeChip); the words keep clear of it.
+	chip := notForMeWhile(s.cue)
+	chipW := 0
+	if chip {
+		chipW = r.notForMeWidth()
+		width -= chipW + r.s(12)
+	}
 	lines := r.wrap(r.small, text, width)
 	if len(lines) > captionLines {
 		lines = lines[:captionLines]
@@ -216,10 +224,15 @@ func (r *renderer) captions(s scene, text string, ink color.RGBA) {
 	}
 	k := r.captionsIn(s.now)
 	r.setCaptionsAt(strip)
+	r.setNotForMeAt(image.Rectangle{})
 	region := card.Inset(-r.s(2)).Union(strip)
 	defer r.keepCaptions(region)
 	r.appearIn(region, k, -r.s(captionsRise), func() {
 		r.fillRound(card, float64(r.s(20)), under)
+		if chip {
+			b := image.Rect(card.Max.X-r.s(12)-chipW, card.Min.Y+r.s(10), card.Max.X-r.s(12), card.Min.Y+r.s(10)+r.s(40))
+			r.notForMeChip(b, cueColor(s, white255))
+		}
 		onPhoto(func() {
 			rtl := isRTLText(text)
 			c := cueColor(s, ink)
@@ -422,4 +435,29 @@ func (r *renderer) captionsLeave(now time.Time) bool {
 		}
 	}
 	return true
+}
+
+// notForMeWhile is whether the captions offer "Not for me" in a turn's phase: while it runs, when
+// ending it as a mistake can still keep its wake (voice.Voice.NotForMe); not once its answer lingers.
+func notForMeWhile(cue string) bool {
+	switch cue {
+	case "listening", "thinking", "replying":
+		return true
+	}
+	return false
+}
+
+// notForMeWidth is how wide the chip is.
+func (r *renderer) notForMeWidth() int {
+	return r.s(14) + r.s(24) + r.s(8) + r.width(r.micro, tr("not_for_me")) + r.s(16)
+}
+
+// notForMeChip draws the chip in b, in ink (the captions' own: red at night), and keeps where, for a
+// tap.
+func (r *renderer) notForMeChip(b image.Rectangle, ink color.RGBA) {
+	r.fillRound(b, float64(b.Dy())/2, r.pressFill(b, fadeTo(ink, 0.14), ink))
+	icon := image.Rect(b.Min.X+r.s(14), b.Min.Y+(b.Dy()-r.s(24))/2, b.Min.X+r.s(14)+r.s(24), b.Min.Y+(b.Dy()+r.s(24))/2)
+	r.mdiIconIn("account-voice-off", icon, 22, fadeTo(ink, 0.85))
+	r.text(r.micro, tr("not_for_me"), icon.Max.X+r.s(8), b.Min.Y+b.Dy()/2+r.s(8), fadeTo(ink, 0.9))
+	r.setNotForMeAt(b)
 }

@@ -760,6 +760,7 @@ func (r *renderer) draw(s scene) {
 	r.captionsHad = !r.captionsAt.Empty()
 	r.zmu.Unlock()
 	r.setCaptionsAt(image.Rectangle{}) // until a frame draws them (render_cue.go)
+	r.setNotForMeAt(image.Rectangle{})
 	// A video is over everything it is not covered by (video.go decides which), the night clock
 	// included, and has no header: the picture is the screen.
 	if s.showVideo {

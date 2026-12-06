@@ -457,6 +457,14 @@ func (v *Voice) Cancel() {
 	}
 }
 
+// NotForMe ends the turn running, as Cancel does, as one its wake word opened by mistake, so the wake
+// is kept as a mistake for training (the turn's own "Not for me" on the screen).
+func (v *Voice) NotForMe() {
+	if v.turn.Busy() {
+		v.turn.NotForMe()
+	}
+}
+
 // Action is the action button: it gives up on whatever is happening, or starts something if nothing
 // is. Canceling is the more useful half — it is the way out of a turn that is waiting on a pipeline
 // that is not going to answer.

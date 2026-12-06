@@ -138,3 +138,33 @@ func TestAWakeWaitsForAMistakenRunToClose(t *testing.T) {
 		t.Errorf("after the run closed: draining %v, pending %+v", c.draining, c.pending)
 	}
 }
+
+// "Not for me" ends the turn and keeps its wake as a mistake; a plain cancel does not.
+func TestNotForMeIsAMistake(t *testing.T) {
+	c := thinkingTurn(t)
+	c.woke = true
+	got := listen(t)
+	c.notForMe.Store(true)
+	c.handle(event{kind: evCancel})
+	if c.phase != phaseIdle {
+		t.Fatalf("after Not for me the turn is %s, want idle", c.phase)
+	}
+	select {
+	case m := <-got:
+		if m.Heard != "" {
+			t.Errorf("the mistake says it heard %q", m.Heard)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("the mistake was not told")
+	}
+
+	c = thinkingTurn(t)
+	c.woke = true
+	got = listen(t)
+	c.handle(event{kind: evCancel})
+	select {
+	case m := <-got:
+		t.Errorf("a plain cancel was told as a mistake: %+v", m)
+	case <-time.After(100 * time.Millisecond):
+	}
+}

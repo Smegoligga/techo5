@@ -263,6 +263,10 @@ type conversation struct {
 	asked  bool
 	opened time.Time
 
+	// notForMe is a cancel on its way that said the wake was a mistake (NotForMe). Set off the turn's
+	// goroutine, so atomic.
+	notForMe atomic.Bool
+
 	// lookHere says this turn's answer put a page on the screen (the rain map, the forecast), so it is
 	// not followed by listening again: the listening screen would cover the page asked for.
 	lookHere bool
@@ -1076,9 +1080,16 @@ func (c *conversation) turnEvent(e event) {
 			return
 		}
 		slog.Info("canceled", "phase", c.phase, "slot", c.slot+1, "sounding", sounding)
+		// Told it was not for the device (NotForMe): the wake that opened it was a mistake.
+		mistaken := c.notForMe.Swap(false) && c.woke && c.phase != phaseIdle
+		slot, opened := c.slot, c.opened
 		c.turn.Cancels(activity.Stopped)
 		c.idle("canceled", activity.Canceled)
 		feedback.Canceled()
+		if mistaken {
+			slog.Info("the wake was not for the device", "slot", slot+1)
+			Mistaken.Emit(Mistake{Slot: slot, Opened: opened})
+		}
 
 	case evTimeout:
 		c.clearPending()
@@ -1936,6 +1947,13 @@ type wakeClarity struct {
 
 // Cancel gives up on whatever is happening.
 func (c *conversation) Cancel() { c.post(event{kind: evCancel}) }
+
+// NotForMe cancels the turn as Cancel does, and says the wake that opened it was a mistake: somebody
+// near the device was talking, not to it.
+func (c *conversation) NotForMe() {
+	c.notForMe.Store(true)
+	c.post(event{kind: evCancel})
+}
 
 // Busy reports whether there is anything to cancel.
 func (c *conversation) Busy() bool { return c.Phase() != phaseIdle }
