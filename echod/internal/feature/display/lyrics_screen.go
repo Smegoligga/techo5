@@ -62,6 +62,14 @@ type lyricsLook map[string]string
 var lyricsDefaults = lyricsLook{
 	"style": "word", "size": "l", "align": "left", "motion": "smooth", "color": "cover",
 	"ground": "cover", "others": "dim", "offset": "0", "pace": "balanced", "auto": "off",
+	// The music panel's own (musicSettings), kept with the words' look.
+	"buttons": "text", "colours": "cover",
+}
+
+// musicSettings are the music panel's settings rows, on its own sheet (the tune button by repeat).
+var musicSettings = []lyricsSetting{
+	{"buttons", "music_buttons", [][2]string{{"text", "music_icons_text"}, {"icons", "music_icons_only"}}},
+	{"colours", "music_colours", [][2]string{{"cover", "lyrics_cover"}, {"theme", "music_theme"}}},
 }
 
 // lyricsSetting is one row of the page's settings: its choices, value and word.
@@ -139,6 +147,16 @@ func lyricsWord(k string) string {
 		return tr("lyrics_with_panel")
 	case "lyrics_word":
 		return tr("lyrics_word")
+	case "music_buttons":
+		return tr("music_buttons")
+	case "music_icons_text":
+		return tr("music_icons_text")
+	case "music_icons_only":
+		return tr("music_icons_only")
+	case "music_colours":
+		return tr("music_colours")
+	case "music_theme":
+		return tr("music_theme")
 	case "ui_off":
 		return tr("ui_off")
 	case "ui_on":
@@ -199,7 +217,7 @@ func lyricsValid(id, v string) bool {
 		ms, err := strconv.Atoi(v)
 		return err == nil && ms >= -3000 && ms <= 3000
 	}
-	for _, st := range lyricsSettings {
+	for _, st := range append(lyricsSettings[:len(lyricsSettings):len(lyricsSettings)], musicSettings...) {
 		if st.id == id {
 			for _, o := range st.opts {
 				if o[0] == v {
@@ -912,18 +930,25 @@ func (r *renderer) lyricsDots(l *lyLine, in, y0 int, at time.Duration, accent, i
 // lyricsSettingsDraw is the look's settings over the words: two columns of rows, each a word over its
 // choices, all on one screen.
 func (r *renderer) lyricsSettingsDraw(v *lyricsView, accent, ink color.RGBA, pal musicPalette) []customZone {
-	var zones []customZone
 	top := r.s(lyricsHeader) + r.s(4)
 	area := image.Rect(r.s(12), top, r.w-r.s(12), r.h-r.s(10))
+	return r.settingsSheet(area, lyricsSettings, 2, v.look, "lyrics", accent, ink, pal)
+}
+
+// settingsSheet draws rows of settings on a dark sheet over area, in cols columns, each a word over its
+// choices: the words' look and the music panel's alike. Its zones are kind's: "panel" for the sheet,
+// "set:<id>:<choice>" for a choice.
+func (r *renderer) settingsSheet(area image.Rectangle, rows []lyricsSetting, cols int, look lyricsLook, kind string, accent, ink color.RGBA, pal musicPalette) []customZone {
+	var zones []customZone
 	r.fillRound(area, float64(r.s(22)), fadeTo(black255, 0.9))
-	// Taps on the panel that miss a choice are the panel's, not the words' under it.
-	zones = append(zones, customZone{r: area, kind: "lyrics", id: "panel"})
-	cols := 2
-	per := (len(lyricsSettings) + cols - 1) / cols
+	// Taps on the sheet that miss a choice are the sheet's, not the page's under it.
+	zones = append(zones, customZone{r: area, kind: kind, id: "panel"})
+	per := (len(rows) + cols - 1) / cols
 	colW := (area.Dx() - r.s(20)*(cols+1)) / cols
 	rowH := (area.Dy() - r.s(12)) / per
 	chipH := r.s(42)
-	for i, st := range lyricsSettings {
+	v := struct{ look lyricsLook }{look}
+	for i, st := range rows {
 		col, row := i/per, i%per
 		x := area.Min.X + r.s(20) + col*(colW+r.s(20))
 		y := area.Min.Y + r.s(8) + row*rowH
@@ -949,9 +974,9 @@ func (r *renderer) lyricsSettingsDraw(v *lyricsView, accent, ink color.RGBA, pal
 			r.fillRound(mid, float64(chipH)/2, mf)
 			r.text(r.small, label, mid.Min.X+(mid.Dx()-r.width(r.small, label))/2, cy+chipH/2+r.s(8), ink)
 			zones = append(zones,
-				customZone{r: minus, kind: "lyrics", id: "set:offset:-"},
-				customZone{r: plus, kind: "lyrics", id: "set:offset:+"},
-				customZone{r: mid, kind: "lyrics", id: "set:offset:0"})
+				customZone{r: minus, kind: kind, id: "set:offset:-"},
+				customZone{r: plus, kind: kind, id: "set:offset:+"},
+				customZone{r: mid, kind: kind, id: "set:offset:0"})
 			continue
 		}
 		n := len(st.opts)
@@ -986,7 +1011,7 @@ func (r *renderer) lyricsSettingsDraw(v *lyricsView, accent, ink color.RGBA, pal
 				word = r.clipTo(face, word, cw-r.s(10))
 				r.text(face, word, b.Min.X+(cw-r.width(face, word))/2, b.Min.Y+chipH/2+r.s(8), fg)
 			}
-			zones = append(zones, customZone{r: b, kind: "lyrics", id: "set:" + st.id + ":" + o[0]})
+			zones = append(zones, customZone{r: b, kind: kind, id: "set:" + st.id + ":" + o[0]})
 		}
 	}
 	return zones

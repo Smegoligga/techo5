@@ -76,6 +76,7 @@ var musicUI struct {
 	lyricsAt   time.Time   // when it came up
 	visiting   time.Time   // the queue or library opened from the panel: coming back is not up anew
 	swipeStart image.Point // where a finger handed back to the gestures came down
+	panelLook  bool        // the panel's settings sheet is open
 	skipAt     time.Time   // Next or Back pressed, for the song to go at once (musicSkip)
 	skipTitle  string      // the song it was pressed on
 	fav        string      // the heart pressed: "saving", "saved" or "failed", for the tile to say
@@ -181,7 +182,7 @@ func musicFill(d *Display, v *customView) {
 	if now.Sub(musicUI.lastFill) > 3*time.Second && !visiting {
 		// Up anew: its entrance plays, nothing is held, and the words come up with it when that is
 		// the owner's choice and there is a song to show them for.
-		musicUI.opened, musicUI.drag, musicUI.lyricsLook = now, "", false
+		musicUI.opened, musicUI.drag, musicUI.lyricsLook, musicUI.panelLook = now, "", false, false
 		musicUI.lyricsUp = rd.Title != "" && currentLyricsLook()["auto"] == "on"
 		musicUI.lyricsAt = now
 	}
@@ -249,6 +250,7 @@ type musicLayout struct {
 	bar                 image.Rectangle // the song's progress
 	shuffle, back, play image.Rectangle
 	next, repeat        image.Rectangle
+	look                image.Rectangle // the panel's own settings (musicSettings)
 	volPill, brightPill image.Rectangle
 	volTrack, brightTr  image.Rectangle
 	tiles               [5]image.Rectangle
@@ -280,6 +282,7 @@ func (r *renderer) musicLayout() musicLayout {
 	l.next = sq(x, mid)
 	x += mid + gap
 	l.repeat = sq(x, small)
+	l.look = sq(l.details.Max.X-small, small)
 
 	// The sliders, side by side.
 	y0 := l.cover.Max.Y + r.s(18)
@@ -340,7 +343,8 @@ var musicChangedAt time.Time
 
 func (r *renderer) musicArtFor(rd home.Radio, now time.Time) *musicArt {
 	c := customCache(r, "music-art", func() *musicArt { return &musicArt{} })
-	key := fmt.Sprintf("%s\x00%s\x00%p\x00%dx%d", rd.Title, rd.Artist, rd.Thumb, r.w, r.h)
+	theme := currentLyricsLook()["colours"] == "theme"
+	key := fmt.Sprintf("%s\x00%s\x00%p\x00%dx%d\x00%v%v", rd.Title, rd.Artist, rd.Thumb, r.w, r.h, theme, [4]color.RGBA{walnut, amber, cream, dim})
 	if c.key == key {
 		return c
 	}
@@ -358,8 +362,14 @@ func (r *renderer) musicArtFor(rd home.Radio, now time.Time) *musicArt {
 	}
 	c.ground = image.NewRGBA(image.Rect(0, 0, r.w, r.h))
 	c.cover = nil
-	if rd.Thumb == nil {
-		draw.Draw(c.ground, c.ground.Rect, image.NewUniform(c.pal.ground), image.Point{}, draw.Src)
+	if rd.Thumb == nil || theme {
+		// No cover, or the screen's theme asked for: its colours, the ground a little lighter at the
+		// top than the foot.
+		g := c.pal.ground
+		bilinear(c.ground, [4]color.RGBA{shift(g, 10), shift(g, 10), shift(g, -6), shift(g, -6)})
+		if rd.Thumb != nil {
+			c.cover = roundedCopy(rd.Thumb, r.s(240), float64(r.s(18)))
+		}
 		return c
 	}
 	// Four corners of colour from the cover, darkened to sit behind white words, blended across the
@@ -655,6 +665,15 @@ func musicDraw(r *renderer, s scene) []customZone {
 		r.text(r.micro, total, bar.Max.X-r.width(r.micro, total), ty, pal.quiet)
 	}
 
+	musicUI.Lock()
+	sheet := musicUI.panelLook
+	musicUI.Unlock()
+	if sheet {
+		// The panel's settings, over its upper half: how its buttons read and whose colours it wears.
+		top := r.s(customBarH) + r.s(8)
+		area := image.Rect(r.s(12), top, r.w-r.s(12), top+r.s(12)+len(musicSettings)*r.s(86))
+		zones = append(zones, r.settingsSheet(area, musicSettings, 1, currentLyricsLook(), "music-look", pal.accent, pal.ink, pal)...)
+	}
 	return zones
 }
 
@@ -671,7 +690,7 @@ func musicPageKey(s scene, mv musicView) string {
 	return fmt.Sprintf("%s|%s|%s|%s|%p|%v%v|%v%s%v|%s|%v%v%v|%s|%s|%s|%v", rd.Title, rd.Artist, rd.Now, rd.Chosen, rd.Thumb,
 		mv.playing, mv.paused, mv.shuffle, mv.repeat, mv.modeKnown, musicSleepLeft(mv.sleepLeft), mv.faved, mv.queue, mv.library,
 		musicVolIcon(mv), s.now.Format("15:04"), screenFont(), config.Get().Screen.Auto) + musicFavKey(s.now) +
-		fmt.Sprintf("|skip:%.3f", musicSkip(s.now, rd.Title))
+		fmt.Sprintf("|skip:%.3f|%s|%v", musicSkip(s.now, rd.Title), currentLyricsLook()["buttons"], musicSheetOpen())
 }
 
 // musicFavKey is the heart's part of the kept page's key: its state, and while it pops, shakes or
@@ -822,6 +841,11 @@ func (r *renderer) musicPage(s scene, mv musicView, art *musicArt, l musicLayout
 		repeatIcon = "repeat-once"
 	}
 	button(l.repeat, repeatIcon, mv.repeat == "all" || mv.repeat == "one", false)
+	musicUI.Lock()
+	sheetOpen := musicUI.panelLook
+	musicUI.Unlock()
+	button(l.look, "tune-variant", sheetOpen, false)
+	iconsOnly := currentLyricsLook()["buttons"] == "icons"
 
 	// The sliders.
 	soff := image.Pt(0, lift(3))
@@ -888,6 +912,28 @@ func (r *renderer) musicPage(s scene, mv musicView, art *musicArt, l musicLayout
 		}
 		fill = r.pressFill(b, fill, ink)
 		r.fillRound(b, float64(r.s(16)), fill)
+		if iconsOnly {
+			// Icons alone, larger; a tile with something to say (the sleep timer's minutes, the heart's
+			// Saved) says it small under its icon.
+			say := ""
+			if (id == "sleep" && mv.sleepLeft > 0) || (id == "star" && label != tr("music_favorite")) {
+				say = label
+			}
+			ib := b
+			if say != "" {
+				ib = image.Rect(b.Min.X, b.Min.Y, b.Max.X, b.Max.Y-r.s(18))
+				face := r.micro
+				if r.width(face, say) > b.Dx()-r.s(12) {
+					face = r.fitFace(false, 20, say, b.Dx()-r.s(12))
+				}
+				r.text(face, say, b.Min.X+(b.Dx()-r.width(face, say))/2, b.Max.Y-r.s(9), ink)
+			}
+			r.mdiIconIn(icon, ib, iconSize+8, ink)
+			if usable {
+				zones = append(zones, customZone{r: b, kind: "music", id: id})
+			}
+			continue
+		}
 		iw := r.s(30)
 		// A label too long for its tile ("Not saved", or a longer language's word) is made smaller
 		// before it is cut short.
@@ -906,7 +952,7 @@ func (r *renderer) musicPage(s scene, mv musicView, art *musicArt, l musicLayout
 	for _, z := range []struct {
 		b  image.Rectangle
 		id string
-	}{{l.shuffle, "shuffle"}, {l.back, "back"}, {l.play, "play"}, {l.next, "next"}, {l.repeat, "repeat"}} {
+	}{{l.shuffle, "shuffle"}, {l.back, "back"}, {l.play, "play"}, {l.next, "next"}, {l.repeat, "repeat"}, {l.look, "look"}} {
 		zones = append(zones, customZone{r: z.b.Inset(-r.s(8)), kind: "music", id: z.id})
 	}
 	return zones
@@ -1073,6 +1119,23 @@ func musicGesture(d *Display, g touch.Gesture, at image.Point) {
 		d.musicSet(which, level, final)
 		d.wake()
 	case touch.Tap:
+		if musicSheetOpen() {
+			// The settings sheet takes the tap: a choice is saved, anywhere else puts the sheet away.
+			z, ok := customZoneAt(at)
+			switch {
+			case ok && z.kind == "music-look" && strings.HasPrefix(z.id, "set:"):
+				parts := strings.SplitN(z.id, ":", 3)
+				setLyricsLook(parts[1], parts[2])
+			case ok && z.kind == "music-look":
+				// The sheet itself, between its choices.
+			default:
+				musicUI.Lock()
+				musicUI.panelLook = false
+				musicUI.Unlock()
+			}
+			d.wake()
+			return
+		}
 		if which, level, ok := d.r.musicSliderAt(at); ok {
 			d.musicSet(which, level, true)
 			d.wake()
@@ -1088,6 +1151,13 @@ func musicGesture(d *Display, g touch.Gesture, at image.Point) {
 			d.musicTap(z.id)
 		}
 	case touch.SwipeDown:
+		if musicSheetOpen() {
+			musicUI.Lock()
+			musicUI.panelLook = false
+			musicUI.Unlock()
+			d.wake()
+			return
+		}
 		d.closeCustom()
 	case touch.SwipeLeft, touch.SwipeRight:
 		musicUI.Lock()
@@ -1096,11 +1166,10 @@ func musicGesture(d *Display, g touch.Gesture, at image.Point) {
 		l := d.r.musicLayout()
 		if from.In(l.cover.Inset(-d.r.s(20))) || at.In(l.cover.Inset(-d.r.s(20))) {
 			if g.Kind == touch.SwipeLeft {
-				transport(media.TransportNext)
+				d.musicTap("next")
 			} else {
-				transport(media.TransportPrevious)
+				d.musicTap("back")
 			}
-			d.wake()
 		}
 	}
 }
@@ -1122,6 +1191,10 @@ func (d *Display) musicTap(id string) {
 	switch id {
 	case "play":
 		d.toggleMusic()
+	case "look":
+		musicUI.Lock()
+		musicUI.panelLook = !musicUI.panelLook
+		musicUI.Unlock()
 	case "back", "next":
 		musicUI.Lock()
 		musicUI.skipAt, musicUI.skipTitle = time.Now(), home.Get().Radio().Title
@@ -1180,3 +1253,10 @@ func lyricsTimeLog(rd home.Radio, mv musicView) {
 
 // lyricsLogged is the last lyricsTimeLog said, kept by the frame's goroutine.
 var lyricsLogged string
+
+// musicSheetOpen is whether the panel's settings sheet is open.
+func musicSheetOpen() bool {
+	musicUI.Lock()
+	defer musicUI.Unlock()
+	return musicUI.panelLook
+}

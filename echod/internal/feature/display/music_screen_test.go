@@ -121,6 +121,30 @@ func TestTheMusicPanelPreviews(t *testing.T) {
 	musicUI.fav = ""
 	musicUI.Unlock()
 
+	// The panel's settings: its sheet open, then icons only, then in the theme's colours.
+	for _, c := range []struct {
+		name  string
+		sheet bool
+		look  map[string]string
+	}{{"music-settings", true, nil}, {"music-icons", false, map[string]string{"buttons": "icons"}},
+		{"music-theme", false, map[string]string{"colours": "theme"}}} {
+		for k, v := range c.look {
+			setLyricsLook(k, v)
+		}
+		musicUI.Lock()
+		musicUI.panelLook = c.sheet
+		musicUI.Unlock()
+		rp := newRenderer(image.NewRGBA(image.Rect(0, 0, showWide, showHigh)))
+		musicDraw(rp, musicScene(now, mv))
+		savePreview(t, dir, c.name, rp.dst)
+		for k := range c.look {
+			setLyricsLook(k, lyricsDefaults[k])
+		}
+	}
+	musicUI.Lock()
+	musicUI.panelLook = false
+	musicUI.Unlock()
+
 	for name, look := range map[string]lyricsLook{
 		"lyrics-word":   {},
 		"lyrics-glow":   {"style": "glow", "align": "center", "color": "pink", "ground": "dark"},

@@ -47,6 +47,11 @@ func translated(lang, key string, catalog map[string]map[string]string, english 
 }
 
 var uiEnglish = map[string]string{
+	"music_buttons":      "Buttons",
+	"music_icons_text":   "Icons and text",
+	"music_icons_only":   "Icons only",
+	"music_colours":      "Colours",
+	"music_theme":        "Theme",
 	"music_saved":        "Saved",
 	"music_not_saved":    "Not saved",
 	"lyrics_fill":        "Fill",
@@ -3395,6 +3400,11 @@ var uiEnglish = map[string]string{
 
 var uiTranslations = map[string]map[string]string{
 	"ca": {
+		"music_buttons":                       "Botons",
+		"music_icons_text":                    "Icones i text",
+		"music_icons_only":                    "Només icones",
+		"music_colours":                       "Colors",
+		"music_theme":                         "Tema",
 		"music_saved":                         "Desat",
 		"music_not_saved":                     "No desat",
 		"lyrics_fill":                         "Emplenat",
@@ -6332,6 +6342,11 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Responent",
 	},
 	"ca-valencia": {
+		"music_buttons":                       "Botons",
+		"music_icons_text":                    "Icones i text",
+		"music_icons_only":                    "Només icones",
+		"music_colours":                       "Colors",
+		"music_theme":                         "Tema",
 		"music_saved":                         "Guardat",
 		"music_not_saved":                     "No guardat",
 		"lyrics_fill":                         "Emplenat",
@@ -9269,6 +9284,11 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Responent",
 	},
 	"es": {
+		"music_buttons":                       "Botones",
+		"music_icons_text":                    "Iconos y texto",
+		"music_icons_only":                    "Solo iconos",
+		"music_colours":                       "Colores",
+		"music_theme":                         "Tema",
 		"music_saved":                         "Guardado",
 		"music_not_saved":                     "No guardado",
 		"lyrics_fill":                         "Relleno",
@@ -12225,6 +12245,11 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Respondiendo",
 	},
 	"fr": {
+		"music_buttons":                       "Boutons",
+		"music_icons_text":                    "Icônes et texte",
+		"music_icons_only":                    "Icônes seules",
+		"music_colours":                       "Couleurs",
+		"music_theme":                         "Thème",
 		"music_saved":                         "Enregistré",
 		"music_not_saved":                     "Non enregistré",
 		"lyrics_fill":                         "Remplissage",
@@ -15176,6 +15201,11 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Réponse",
 	},
 	"gl": {
+		"music_buttons":                       "Botóns",
+		"music_icons_text":                    "Iconas e texto",
+		"music_icons_only":                    "Só iconas",
+		"music_colours":                       "Cores",
+		"music_theme":                         "Tema",
 		"music_saved":                         "Gardado",
 		"music_not_saved":                     "Non gardado",
 		"lyrics_fill":                         "Recheo",
@@ -18123,6 +18153,11 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Respondendo",
 	},
 	"it": {
+		"music_buttons":                       "Pulsanti",
+		"music_icons_text":                    "Icone e testo",
+		"music_icons_only":                    "Solo icone",
+		"music_colours":                       "Colori",
+		"music_theme":                         "Tema",
 		"music_saved":                         "Salvato",
 		"music_not_saved":                     "Non salvato",
 		"lyrics_fill":                         "Riempimento",
@@ -24738,6 +24773,11 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Antwoorden",
 	},
 	"ja": {
+		"music_buttons":                       "ボタン",
+		"music_icons_text":                    "アイコンと文字",
+		"music_icons_only":                    "アイコンのみ",
+		"music_colours":                       "色",
+		"music_theme":                         "テーマ",
 		"music_saved":                         "保存済み",
 		"music_not_saved":                     "保存できません",
 		"lyrics_fill":                         "塗り",
@@ -27693,6 +27733,11 @@ var uiTranslations = map[string]map[string]string{
 	// review can compare the two without the other map. Keys left out fall back
 	// to English. Format arguments are the same as the English ones.
 	"de": {
+		"music_buttons":                       "Tasten",
+		"music_icons_text":                    "Symbole und Text",
+		"music_icons_only":                    "Nur Symbole",
+		"music_colours":                       "Farben",
+		"music_theme":                         "Design",
 		"music_saved":                         "Gespeichert",
 		"music_not_saved":                     "Nicht gespeichert",
 		"lyrics_fill":                         "Füllung",
@@ -31283,6 +31328,11 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Antwortet",
 	},
 	"ro": {
+		"music_buttons":                       "Butoane",
+		"music_icons_text":                    "Pictograme și text",
+		"music_icons_only":                    "Doar pictograme",
+		"music_colours":                       "Culori",
+		"music_theme":                         "Temă",
 		"music_saved":                         "Salvat",
 		"music_not_saved":                     "Nesalvat",
 		"lyrics_fill":                         "Umplere",
@@ -34220,6 +34270,11 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Răspunde",
 	},
 	"tr": {
+		"music_buttons":                       "Düğmeler",
+		"music_icons_text":                    "Simge ve metin",
+		"music_icons_only":                    "Yalnızca simge",
+		"music_colours":                       "Renkler",
+		"music_theme":                         "Tema",
 		"music_saved":                         "Kaydedildi",
 		"music_not_saved":                     "Kaydedilmedi",
 		"lyrics_fill":                         "Dolgu",
@@ -37172,6 +37227,11 @@ var uiTranslations = map[string]map[string]string{
 		"turn_phase_replying":                    "Yanıtlıyor",
 	},
 	"pl": {
+		"music_buttons":                       "Przyciski",
+		"music_icons_text":                    "Ikony i tekst",
+		"music_icons_only":                    "Tylko ikony",
+		"music_colours":                       "Kolory",
+		"music_theme":                         "Motyw",
 		"music_saved":                         "Zapisano",
 		"music_not_saved":                     "Nie zapisano",
 		"lyrics_fill":                         "Wypełnienie",
