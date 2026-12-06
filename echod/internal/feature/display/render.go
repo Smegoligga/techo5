@@ -387,6 +387,9 @@ type scene struct {
 // renderer draws scenes onto one canvas. Faces are made once: parsing a font is cheap, but
 // building a face at each size is not something to do per frame.
 type renderer struct {
+	// coverBack is the now-playing page's washed cover, kept for the cover it was made of
+	// (render_nowplaying.go).
+	coverBack coverBack
 	// sheetFrames counts the settings screens drawn, under zmu, for a held stepper to tell a frame
 	// drawn since its step from one that was under way already (zoneFrameAt). The Show's alone: the
 	// Spot's settings have no held stepper.

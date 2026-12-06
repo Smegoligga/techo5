@@ -355,12 +355,41 @@ func backgroundWash(rd home.Radio) uint8 {
 	return 150
 }
 
+// coverBack is a cover as the page has it under its words, drawn and washed, for the cover, ground and
+// wash it was made with. Only a cover that fills the screen with no see-through pixel is kept: what it
+// comes to then has nothing of what was under it in it. Laying a cover over the ground and washing it
+// was half of each of the page's frames, every second while a song plays; copying it is a sliver.
+type coverBack struct {
+	art    *image.RGBA
+	ground color.RGBA
+	wash   uint8
+	whole  bool // art covers the screen, every pixel opaque: worked out once per cover
+	img    *image.RGBA
+}
+
 func (r *renderer) background(rd home.Radio) {
 	if rd.Art != nil {
+		k := &r.coverBack
+		wash := backgroundWash(rd)
+		if k.art != rd.Art {
+			b := rd.Art.Bounds()
+			*k = coverBack{art: rd.Art, whole: b.Dx() >= r.dst.Rect.Dx() && b.Dy() >= r.dst.Rect.Dy() && rd.Art.Opaque()}
+		}
+		if k.whole && k.img != nil && k.ground == walnut && k.wash == wash && k.img.Rect == r.dst.Rect {
+			copy(r.dst.Pix, k.img.Pix)
+			return
+		}
 		// Over the ground, so a logo's empty surround stays the theme's color; then a wash of the
 		// ground color: covers stay recognizable, logos sit back, text stays legible.
 		draw.Draw(r.dst, r.dst.Rect, rd.Art, rd.Art.Bounds().Min, draw.Over)
-		washOver(r.dst, r.dst.Rect, washOf(walnut, backgroundWash(rd)))
+		washOver(r.dst, r.dst.Rect, washOf(walnut, wash))
+		if k.whole && len(r.dst.Pix) == r.dst.Stride*r.dst.Rect.Dy() {
+			if k.img == nil || k.img.Rect != r.dst.Rect {
+				k.img = image.NewRGBA(r.dst.Rect)
+			}
+			copy(k.img.Pix, r.dst.Pix)
+			k.ground, k.wash = walnut, wash
+		}
 		return
 	}
 	// No picture from the service: a drawn one, faint, on the right where the text is not.
