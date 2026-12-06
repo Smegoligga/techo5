@@ -76,6 +76,8 @@ var musicUI struct {
 	lyricsAt   time.Time   // when it came up
 	visiting   time.Time   // the queue or library opened from the panel: coming back is not up anew
 	swipeStart image.Point // where a finger handed back to the gestures came down
+	skipAt     time.Time   // Next or Back pressed, for the song to go at once (musicSkip)
+	skipTitle  string      // the song it was pressed on
 	fav        string      // the heart pressed: "saving", "saved" or "failed", for the tile to say
 	favAt      time.Time   // when it got there
 }
@@ -87,6 +89,27 @@ const (
 	musicFavSaid   = 2500 * time.Millisecond
 	musicFavMove   = 450 * time.Millisecond // the heart's pop, or its shake
 )
+
+// musicSkipFor is how long a skip's song waits dimmed for the next; musicSkipMove how long it takes
+// to go.
+const (
+	musicSkipFor  = 3 * time.Second
+	musicSkipMove = 160 * time.Millisecond
+)
+
+// musicSkip is how far the song on the panel has gone, 0 to 1, after a Next or Back pressed on it: at
+// once, rather than when the server names the next one a second or two later. The next song comes in
+// over it as any new song does.
+func musicSkip(now time.Time, title string) float64 {
+	musicUI.Lock()
+	at, was := musicUI.skipAt, musicUI.skipTitle
+	musicUI.Unlock()
+	since := now.Sub(at)
+	if at.IsZero() || was != title || since >= musicSkipFor || since < 0 {
+		return 0
+	}
+	return easeOut(float64(since) / float64(musicSkipMove))
+}
 
 // musicFav is what the heart says at now: "" once it has said it.
 func musicFav(now time.Time) (state string, since time.Duration) {
@@ -197,6 +220,8 @@ func musicNext(s scene) time.Duration {
 	case mv.drag != "":
 		return 50 * time.Millisecond
 	case musicFavMoving(s.now):
+		return 33 * time.Millisecond
+	case musicSkip(s.now, mv.rd.Title) > 0 && musicSkip(s.now, mv.rd.Title) < 1:
 		return 33 * time.Millisecond
 	case mv.playing && !mv.paused && mv.hasPos:
 		return 250 * time.Millisecond
@@ -645,7 +670,8 @@ func musicPageKey(s scene, mv musicView) string {
 	rd := mv.rd
 	return fmt.Sprintf("%s|%s|%s|%s|%p|%v%v|%v%s%v|%s|%v%v%v|%s|%s|%s|%v", rd.Title, rd.Artist, rd.Now, rd.Chosen, rd.Thumb,
 		mv.playing, mv.paused, mv.shuffle, mv.repeat, mv.modeKnown, musicSleepLeft(mv.sleepLeft), mv.faved, mv.queue, mv.library,
-		musicVolIcon(mv), s.now.Format("15:04"), screenFont(), config.Get().Screen.Auto) + musicFavKey(s.now)
+		musicVolIcon(mv), s.now.Format("15:04"), screenFont(), config.Get().Screen.Auto) + musicFavKey(s.now) +
+		fmt.Sprintf("|skip:%.3f", musicSkip(s.now, rd.Title))
 }
 
 // musicFavKey is the heart's part of the kept page's key: its state, and while it pops, shakes or
@@ -703,12 +729,15 @@ func (r *renderer) musicPage(s scene, mv musicView, art *musicArt, l musicLayout
 		// The last cover fades as the new one slides in over it from the right.
 		r.coverAt(art.was.cover, cov, 1-k)
 	}
+	skip := musicSkip(s.now, mv.rd.Title)
 	if art.cover != nil {
 		in := cov
 		if changing {
 			in = cov.Add(image.Pt(int(float64(r.s(28))*(1-k)), 0))
 		}
-		r.coverAt(art.cover, in, k)
+		// Skipped: the song steps back to the left and fades, waiting for the next to come in.
+		in = in.Add(image.Pt(-int(float64(r.s(16))*skip), 0))
+		r.coverAt(art.cover, in, k*(1-0.6*skip))
 	} else {
 		r.fillRound(cov, float64(r.s(18)), shift(pal.ground, 18))
 		r.mdiIconIn("music-note", cov, 96, pal.quiet)
@@ -748,6 +777,11 @@ func (r *renderer) musicPage(s scene, mv musicView, art *musicArt, l musicLayout
 	}
 	if mv.rd.Artist != "" {
 		r.text(r.body, r.clipTo(r.body, mv.rd.Artist, width), x, y-r.s(6), pal.quiet)
+	}
+	if skip > 0 {
+		// The song's words fade with its cover: a veil of the ground over them.
+		veil := image.Rect(det.Min.X-r.s(4), det.Min.Y, det.Max.X, y+r.s(4))
+		draw.Draw(r.dst, veil, image.NewUniform(fadeTo(pal.ground, 0.6*skip)), image.Point{}, draw.Over)
 	}
 
 	// The buttons.
@@ -1088,10 +1122,15 @@ func (d *Display) musicTap(id string) {
 	switch id {
 	case "play":
 		d.toggleMusic()
-	case "back":
-		transport(media.TransportPrevious)
-	case "next":
-		transport(media.TransportNext)
+	case "back", "next":
+		musicUI.Lock()
+		musicUI.skipAt, musicUI.skipTitle = time.Now(), home.Get().Radio().Title
+		musicUI.Unlock()
+		if id == "back" {
+			transport(media.TransportPrevious)
+		} else {
+			transport(media.TransportNext)
+		}
 	case "shuffle":
 		if shuffle {
 			transport(media.TransportUnshuffle)
