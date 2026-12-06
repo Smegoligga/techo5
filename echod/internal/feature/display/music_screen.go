@@ -1029,10 +1029,46 @@ func (r *renderer) fillRound(b image.Rectangle, rad float64, c color.RGBA) {
 	solid := color.RGBA{uint8(float64(c.R) / a), uint8(float64(c.G) / a), uint8(float64(c.B) / a), 255}
 	x0, y0, x1, y1 := rectF(b)
 	b = b.Intersect(r.dst.Rect)
+	if b.Empty() {
+		return
+	}
+	// Only the rounded ends of a row need the distance worked out and a blend of their own: between
+	// them every pixel is wholly covered and takes the same blend, which is a lookup per channel, made
+	// once with the very sums blendAt does, so the pixels come out the same to the bit. On the Show 5
+	// a caption card or a pill costs a fraction of what a distance and a blend for every pixel did.
+	var lut [3][256]uint8
+	for v := range 256 {
+		lut[0][v] = uint8(float64(v)*(1-a) + float64(solid.R)*a + 0.5)
+		lut[1][v] = uint8(float64(v)*(1-a) + float64(solid.G)*a + 0.5)
+		lut[2][v] = uint8(float64(v)*(1-a) + float64(solid.B)*a + 0.5)
+	}
+	edge := func(x, y int) bool { // blends one pixel; reports whether it was wholly covered
+		cover := clamp01(0.5 - rrDist(float64(x)+0.5, float64(y)+0.5, x0, y0, x1, y1, rad))
+		if cover >= 1 {
+			return true
+		}
+		r.blendAt(x, y, solid, cover*a)
+		return false
+	}
 	for y := b.Min.Y; y < b.Max.Y; y++ {
-		for x := b.Min.X; x < b.Max.X; x++ {
-			cover := clamp01(0.5 - rrDist(float64(x)+0.5, float64(y)+0.5, x0, y0, x1, y1, rad))
-			r.blendAt(x, y, solid, cover*a)
+		lo := b.Min.X
+		for lo < b.Max.X && !edge(lo, y) {
+			lo++
+		}
+		if lo == b.Max.X {
+			continue // no pixel of this row wholly covered: each had its own blend
+		}
+		hi := b.Max.X - 1
+		for hi > lo && !edge(hi, y) {
+			hi--
+		}
+		// lo..hi are wholly covered (the shape is convex, so everything between them is too).
+		row := r.dst.Pix[r.dst.PixOffset(lo, y) : r.dst.PixOffset(hi, y)+4]
+		for i := 0; i < len(row); i += 4 {
+			row[i] = lut[0][row[i]]
+			row[i+1] = lut[1][row[i+1]]
+			row[i+2] = lut[2][row[i+2]]
+			row[i+3] = 255
 		}
 	}
 }
