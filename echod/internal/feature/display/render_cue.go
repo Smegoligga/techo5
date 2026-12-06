@@ -200,12 +200,15 @@ func (r *renderer) captions(s scene, text string, ink color.RGBA) {
 	}
 	top := bottom - len(lines)*lineH - r.s(16)
 	strip := image.Rect(0, top, r.w, bottom)
-	under := shade
+	// A card of dark glass a little in from the edges, near opaque: the page's own words under a
+	// see-through strip read through the captions and muddle them.
+	card := image.Rect(r.s(10), top-r.s(4), r.w-r.s(10), bottom-r.s(6))
+	under := fadeTo(color.RGBA{14, 14, 17, 255}, 0.9)
 	if s.redClockFace() {
 		// Darker at night: red words over the red clock's digits are hard to tell apart.
-		under = color.RGBA{0, 0, 0, 0xe0}
+		under = fadeTo(black255, 0.94)
 	}
-	draw.Draw(r.dst, strip, image.NewUniform(under), image.Point{}, draw.Over)
+	r.fillRound(card, float64(r.s(20)), under)
 	r.setCaptionsAt(strip)
 	onPhoto(func() {
 		rtl := isRTLText(text)

@@ -51,10 +51,10 @@ func TestCueOverThePage(t *testing.T) {
 		t.Errorf("%d sampled pixels of the page changed under the cue", differ)
 	}
 
-	// Captions: the shaded strip at the foot, darker than the page there.
+	// Captions: the card of dark glass at the foot, darker than the page there.
 	capd := frame(scene{now: at, phase: "idle", cue: "replying", since: at, reply: "It is sunny and 72 degrees."})
 	lum := func(c color.RGBA) int { return int(c.R) + int(c.G) + int(c.B) }
-	foot := image.Pt(size.X-4, size.Y-6)
+	foot := image.Pt(size.X-40, size.Y-20)
 	if lum(capd.RGBAAt(foot.X, foot.Y)) >= lum(plain.RGBAAt(foot.X, foot.Y)) && lum(plain.RGBAAt(foot.X, foot.Y)) > 0 {
 		t.Errorf("foot under the captions %v is not darker than the page's %v", capd.RGBAAt(foot.X, foot.Y), plain.RGBAAt(foot.X, foot.Y))
 	}
