@@ -337,33 +337,135 @@ func (o *out) correct(from uint64) {
 	switch {
 	case o.drift > snapBand:
 		n := int(o.drift)
-		o.pcm = append(make([]int16, n*speaker.Channels), o.pcm...)
+		o.pcm = insertQuiet(o.pcm, n)
 		o.frame += uint64(n)
 		o.corrected += int64(n)
 		o.drift = 0
 		slog.Info("sendspin snapped later", "ms", n*1000/speaker.Rate)
 	case o.drift < -snapBand:
 		n := min(int(-o.drift), len(o.pcm)/speaker.Channels-1)
-		o.pcm = o.pcm[n*speaker.Channels:]
+		o.pcm = skipSmoothly(o.pcm, n)
 		o.frame -= uint64(n)
 		o.corrected -= int64(n)
 		o.drift = 0
 		slog.Info("sendspin snapped earlier", "ms", n*1000/speaker.Rate)
 	case o.drift > driftBand:
-		// Early: say the first frame twice, and move the anchor with it so what arrives next lands in
-		// step with what is already queued.
-		o.pcm = append(o.pcm, o.pcm[:speaker.Channels]...)
-		copy(o.pcm[speaker.Channels:], o.pcm[:len(o.pcm)-speaker.Channels])
+		// Early: one frame more, and the anchor moved with it so what arrives next lands in step with
+		// what is already queued.
+		o.pcm = stretchHead(o.pcm, +1)
 		o.frame++
 		o.drift--
 		o.corrected++
 	case o.drift < -driftBand:
-		// Late: skip the first frame.
-		o.pcm = o.pcm[speaker.Channels:]
+		// Late: one frame fewer.
+		o.pcm = stretchHead(o.pcm, -1)
 		o.frame--
 		o.drift++
 		o.corrected--
 	}
+}
+
+// Corrections are heard as clicks when they cut the waveform: a frame said twice or left out is a step
+// in it, and at the start of a stream, while the clock filter settles, the drift loop makes one every
+// period, 47 a second, which is a crackle for the first few seconds of every song. So a frame more or
+// fewer is spread over the head of the queue as a tiny change of speed (one frame in stretchFrames, a
+// pitch change of a fifth of a percent for 11 ms, inaudible), and a snap fades across its join.
+const (
+	stretchFrames = speaker.Rate * 32 / 3000 // 512 at 48 kHz
+	fadeFrames    = speaker.Rate * 4 / 1000  // 4 ms
+)
+
+// stretchHead plays the head of pcm one frame longer (+1) or shorter (-1) by resampling it linearly, so
+// the join with what was already played and with the rest of the queue is unbroken. Too little queued
+// to spread over, it falls back to repeating or dropping the first frame.
+func stretchHead(pcm []int16, by int) []int16 {
+	const ch = speaker.Channels
+	have := len(pcm) / ch
+	w := min(stretchFrames, have-1) // input frames resampled, leaving one to join to
+	if w < 16 {
+		if by > 0 {
+			pcm = append(pcm, pcm[:ch]...)
+			copy(pcm[ch:], pcm[:len(pcm)-ch])
+			return pcm
+		}
+		return pcm[ch:]
+	}
+	if by < 0 {
+		// w+1 frames become w. Output frame j sits at j*(w+1)/w along the input: the first is the frame
+		// that was due, and each step is a hair over a frame, so the frame after the last (w+1, the
+		// unchanged rest) follows on at the same spacing. Written over frames 1..w, the first dropped;
+		// from a copy of the input, which is at most stretchFrames long.
+		in := append([]int16(nil), pcm[:(w+1)*ch]...)
+		for j := range w {
+			pos := float64(j) * float64(w+1) / float64(w)
+			lerp(pcm[(j+1)*ch:(j+2)*ch], in, pos, w+1)
+		}
+		return pcm[ch:]
+	}
+	// w frames become w+1: output frame j sits at j*w/(w+1), each step a hair under a frame, ending a
+	// step before frame w, which follows unchanged. The queue moves down a frame in place, as the plain
+	// repeat always did, and the head is resampled from a copy of it.
+	in := append([]int16(nil), pcm[:(w+1)*ch]...)
+	pcm = append(pcm, pcm[:ch]...)
+	copy(pcm[(w+1)*ch:], pcm[w*ch:len(pcm)-ch])
+	for j := range w + 1 {
+		pos := float64(j) * float64(w) / float64(w+1)
+		lerp(pcm[j*ch:(j+1)*ch], in, pos, w+1)
+	}
+	return pcm
+}
+
+// lerp writes into dst the frame at fractional position pos of src (frames up to limit), between its
+// two neighbors.
+func lerp(dst, src []int16, pos float64, limit int) {
+	const ch = speaker.Channels
+	i := int(pos)
+	if i >= limit-1 {
+		copy(dst, src[(limit-1)*ch:limit*ch])
+		return
+	}
+	f := pos - float64(i)
+	for c := range ch {
+		a, b := float64(src[i*ch+c]), float64(src[(i+1)*ch+c])
+		dst[c] = int16(math.Round(a + (b-a)*f))
+	}
+}
+
+// insertQuiet puts n frames of silence at the head, faded: the audio that was due fades out over
+// fadeFrames, the silence follows, and the same audio fades back in after it. No step either side.
+func insertQuiet(pcm []int16, n int) []int16 {
+	const ch = speaker.Channels
+	k := min(fadeFrames, n, len(pcm)/ch)
+	head := make([]int16, n*ch, n*ch+len(pcm))
+	for i := range k {
+		g := 1 - float64(i+1)/float64(k+1)
+		for c := range ch {
+			head[i*ch+c] = int16(math.Round(float64(pcm[i*ch+c]) * g))
+		}
+	}
+	for i := range k {
+		g := float64(i+1) / float64(k+1)
+		for c := range ch {
+			pcm[i*ch+c] = int16(math.Round(float64(pcm[i*ch+c]) * g))
+		}
+	}
+	return append(head, pcm...)
+}
+
+// skipSmoothly drops n frames from the head, crossfading the audio that was due into the audio n frames
+// on over fadeFrames, so the jump is a blend rather than a step.
+func skipSmoothly(pcm []int16, n int) []int16 {
+	const ch = speaker.Channels
+	n = min(n, len(pcm)/ch)
+	k := min(fadeFrames, len(pcm)/ch-n)
+	for i := range max(k, 0) {
+		g := float64(i+1) / float64(k+1) // the new audio's share
+		for c := range ch {
+			old, nu := float64(pcm[i*ch+c]), float64(pcm[(n+i)*ch+c])
+			pcm[(n+i)*ch+c] = int16(math.Round(old*(1-g) + nu*g))
+		}
+	}
+	return pcm[n*ch:]
 }
 
 // setDelay holds the room back by ms against the server's schedule, now: what is queued moves with it.

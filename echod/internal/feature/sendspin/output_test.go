@@ -254,15 +254,12 @@ func TestDriftCorrectionRepeatsFramesWhenEarly(t *testing.T) {
 	if got := len(o.pcm) / speaker.Channels; got != 4800+int(o.corrected) {
 		t.Fatalf("queue holds %d frames, want %d", got, 4800+int(o.corrected))
 	}
-	// Everything repeated is the frame at the head; the original run follows intact.
-	first := int16(heard - 1000)
-	for i := range int(o.corrected) + 1 {
-		if o.pcm[i*speaker.Channels] != first {
-			t.Fatalf("frame %d is %d, want a repeat of frame %d", i, o.pcm[i*speaker.Channels], first)
-		}
-	}
-	if o.pcm[(int(o.corrected)+1)*speaker.Channels] != first+1 {
-		t.Fatal("the original next frame did not follow the repeats")
+	// The repeats are spread over the head of the queue as a change of speed (TestCorrectionsDoNotClick
+	// has how smoothly); past the stretched head the original run follows, moved on by the frames added.
+	// The test renders the same head every time, so the corrections all stretch it: past them all.
+	at := stretchFrames + int(o.corrected) + 10
+	if want := int16(heard-1000) + int16(at) - int16(o.corrected); o.pcm[at*speaker.Channels] != want {
+		t.Fatalf("frame %d is %d, want %d", at, o.pcm[at*speaker.Channels], want)
 	}
 }
 
@@ -281,8 +278,13 @@ func TestDriftCorrectionSkipsFramesWhenLate(t *testing.T) {
 	if int64(o.frame) != 1000+o.corrected {
 		t.Fatalf("anchor frame %d did not move with the %d frames skipped", o.frame, -o.corrected)
 	}
-	if want := int16(heard-1000) + int16(-o.corrected); o.pcm[0] != want {
-		t.Fatalf("queue head is frame %d, want %d", o.pcm[0], want)
+	// The skips are spread over the head, which starts with the frame that was due: no jump.
+	if want := int16(heard - 1000); o.pcm[0] != want {
+		t.Fatalf("queue head is frame %d, want the frame that was due, %d", o.pcm[0], want)
+	}
+	at := stretchFrames - int(o.corrected) + 10
+	if want := int16(heard-1000) + int16(at) - int16(o.corrected); o.pcm[at*speaker.Channels] != want {
+		t.Fatalf("frame %d is %d, want %d", at, o.pcm[at*speaker.Channels], want)
 	}
 }
 
@@ -299,7 +301,8 @@ func TestDriftCorrectionSnapsLargeErrors(t *testing.T) {
 	if o.corrected < 2400-2*driftBand || o.corrected > 2400+driftBand {
 		t.Fatalf("corrected %d frames, want about 2400", o.corrected)
 	}
-	if o.pcm[0] != 0 || o.pcm[100*speaker.Channels] != 0 {
+	// Silence, faded into from the audio that was due rather than cut to.
+	if o.pcm[1000*speaker.Channels] != 0 {
 		t.Fatal("the snap did not insert silence at the head")
 	}
 	if int64(o.frame) != 1000+o.corrected {
@@ -431,5 +434,55 @@ func TestOpenWhileStoodDownLeavesTheSlotAlone(t *testing.T) {
 	o.Resume()
 	if p.Source() != speaker.Source(o) {
 		t.Fatal("the output did not take the slot back when it resumed")
+	}
+}
+
+// sine is a loud 1 kHz tone, the kind of signal a cut in the waveform is heard on as a click.
+func sine(n int) []int16 {
+	s := frames(n)
+	for i := range n {
+		v := int16(20000 * math.Sin(2*math.Pi*1000*float64(i)/speaker.Rate))
+		for c := range speaker.Channels {
+			s[i*speaker.Channels+c] = v
+		}
+	}
+	return s
+}
+
+// maxStep is the largest change between neighboring frames in the first n frames: on a sine, a cut
+// shows as a step far over the tone's own.
+func maxStep(pcm []int16, n int) int {
+	most := 0
+	for i := 1; i < n && (i+1)*speaker.Channels <= len(pcm); i++ {
+		d := int(pcm[i*speaker.Channels]) - int(pcm[(i-1)*speaker.Channels])
+		most = max(most, d, -d)
+	}
+	return most
+}
+
+// Every kind of correction, on a loud tone, leaves no step bigger than the tone's own (plus a little
+// for a fade): the crackle at the start of a song was these, frames repeated and dropped 47 times a
+// second while the clock settled, and snaps cut straight to silence or across a gap.
+func TestCorrectionsDoNotClick(t *testing.T) {
+	natural := int(math.Round(20000 * 2 * math.Pi * 1000 / speaker.Rate))
+	for _, c := range []struct {
+		name string
+		do   func([]int16) []int16
+	}{
+		{"longer", func(p []int16) []int16 { return stretchHead(p, +1) }},
+		{"shorter", func(p []int16) []int16 { return stretchHead(p, -1) }},
+		{"snap later", func(p []int16) []int16 { return insertQuiet(p, 480) }},
+		{"snap earlier", func(p []int16) []int16 { return skipSmoothly(p, 480) }},
+	} {
+		// What was already played ends on the frame before the queue's head; the join counts too.
+		all := sine(48001)
+		played, queue := all[:speaker.Channels], append([]int16(nil), all[speaker.Channels:]...)
+		for range 50 {
+			queue = c.do(queue)
+		}
+		joined := append(append([]int16(nil), played...), queue...)
+		if got := maxStep(joined, 2000); got > natural*11/10 {
+			t.Errorf("%s: a step of %d, the tone's own is %d", c.name, got, natural)
+		}
 	}
 }
