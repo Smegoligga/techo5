@@ -76,6 +76,8 @@ type session struct {
 	// meta is the track the server last described, and what a message that only changes part of it
 	// is merged onto.
 	meta metadata
+	// align keeps the server's song clock to the audio heard (align.go).
+	align aligner
 
 	// claim is this session's hold on the room's now-playing state, given back when it is done. It is
 	// what stops a session that is finishing from clearing what the next one has just set.
@@ -534,12 +536,18 @@ func (s *session) heard(chunk protocol.AudioChunk) {
 	if len(pcm) == 0 {
 		return
 	}
+	ahead := time.Duration(s.out.queuedMs()) * time.Millisecond
 	s.out.write(chunk.Timestamp, pcm)
 
 	// A new stream's first chunk against the outgoing one's last says whether the server means it to
 	// follow on or to replace what is still queued. Both look the same at stream/end.
 	if s.opened {
 		s.opened = false
+		// Its audio plays after what is queued ahead of it: from then is where the song really is.
+		now := time.Now()
+		if p, ok := s.align.started(now.Add(ahead), now); ok {
+			s.place(p, "stream")
+		}
 		slog.Info("sendspin stream first chunk",
 			"lead_ms", (chunk.Timestamp-s.clock.ServerMicrosNow())/1000,
 			"prev_last_lead_ms", (s.lastTS-s.clock.ServerMicrosNow())/1000,
@@ -607,16 +615,21 @@ func (s *session) progress(m *protocol.MetadataState) {
 		Dur:   time.Duration(m.Progress.TrackDuration) * time.Millisecond,
 		Rate:  float64(m.Progress.PlaybackSpeed) / 1000,
 	}
-	// Said in the log when it changes what the lyrics keep time with: another track or speed, or a place
-	// more than a second from where the last one had got to (a seek, or the two clocks apart).
-	if was, ok := media.PositionOf(); !ok || was.Title != p.Title || was.Rate != p.Rate || (was.Now(at)-p.Pos).Abs() > time.Second {
-		slog.Info("sendspin progress", "title", p.Title, "pos_ms", p.Pos.Milliseconds(), "dur_ms", p.Dur.Milliseconds(), "rate", p.Rate)
-	}
-	media.SetPosition(p)
+	s.place(s.align.heard(p, time.Now()), "server")
 	if m.Progress.TrackDuration == 0 {
 		// Record the live flag on the stored track when progress arrives after metadata.
 		media.Get().TrackLive()
 	}
+}
+
+// place sets where the song is, as the room hears it. The log says when it changes what the lyrics keep
+// time with: another track or speed, or a place more than a second from where the last one had got to.
+func (s *session) place(p media.Position, from string) {
+	if was, ok := media.PositionOf(); !ok || was.Title != p.Title || was.Rate != p.Rate || (was.Now(p.At)-p.Pos).Abs() > time.Second/4 {
+		slog.Info("sendspin progress", "from", from, "title", p.Title, "pos_ms", p.Pos.Milliseconds(),
+			"dur_ms", p.Dur.Milliseconds(), "rate", p.Rate, "lead_ms", s.align.lead().Milliseconds())
+	}
+	media.SetPosition(p)
 }
 
 // took records what the controller role may ask the server for. The server decides whether to act on a
