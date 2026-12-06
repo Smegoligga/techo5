@@ -3,6 +3,7 @@
 package display
 
 import (
+	"encoding/binary"
 	"image"
 	"image/color"
 	"math"
@@ -807,10 +808,22 @@ func (r *paint) fit(face font.Face, text string, room int) string {
 func (r *paint) dimAll(by float64) {
 	k := uint32((1 - by) * 256)
 	p := r.dst.Pix
+	if k > 256 {
+		// Not a dimming: the bytes as they were, the one channel at a time.
+		for i := 0; i+3 < len(p); i += 4 {
+			p[i] = uint8(uint32(p[i]) * k >> 8)
+			p[i+1] = uint8(uint32(p[i+1]) * k >> 8)
+			p[i+2] = uint8(uint32(p[i+2]) * k >> 8)
+		}
+		return
+	}
+	// A pixel as one word, red and blue in one multiply and green in another: each channel times k
+	// (at most 256) fits the sixteen bits it has, so each comes out as alone, and alpha is kept.
 	for i := 0; i+3 < len(p); i += 4 {
-		p[i] = uint8(uint32(p[i]) * k >> 8)
-		p[i+1] = uint8(uint32(p[i+1]) * k >> 8)
-		p[i+2] = uint8(uint32(p[i+2]) * k >> 8)
+		v := binary.LittleEndian.Uint32(p[i:])
+		rb := (v & 0x00ff00ff) * k >> 8 & 0x00ff00ff
+		g := (v & 0x0000ff00) * k >> 8 & 0x0000ff00
+		binary.LittleEndian.PutUint32(p[i:], rb|g|v&0xff000000)
 	}
 }
 

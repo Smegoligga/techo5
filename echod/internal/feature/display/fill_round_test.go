@@ -130,3 +130,24 @@ func TestClampAndDistanceMatchTheBuiltins(t *testing.T) {
 		}
 	}
 }
+
+// dimAll, two channels to a multiply, darkens each as the one-at-a-time sums did, alpha untouched.
+func TestDimAllMatchesChannelByChannel(t *testing.T) {
+	rng := rand.New(rand.NewSource(4))
+	for _, by := range []float64{0, 0.001, 0.25, 0.5, 0.62, 0.9, 0.999, 1, -0.5} {
+		img := image.NewRGBA(image.Rect(0, 0, 61, 7))
+		rng.Read(img.Pix)
+		want := append([]uint8(nil), img.Pix...)
+		k := uint32((1 - by) * 256)
+		for i := 0; i+3 < len(want); i += 4 {
+			want[i] = uint8(uint32(want[i]) * k >> 8)
+			want[i+1] = uint8(uint32(want[i+1]) * k >> 8)
+			want[i+2] = uint8(uint32(want[i+2]) * k >> 8)
+		}
+		r := newRenderer(img)
+		r.dimAll(by)
+		if !bytes.Equal(img.Pix, want) {
+			t.Errorf("dimAll(%v) differs", by)
+		}
+	}
+}
