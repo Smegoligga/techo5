@@ -924,7 +924,7 @@ func musicGesture(d *Display, g touch.Gesture, at image.Point) {
 		if which == "" {
 			return
 		}
-		_, level, _ := d.r.musicSliderAt(image.Pt(at.X, d.r.musicSliderY(which)))
+		level := d.r.musicDragLevel(which, at.X)
 		final := g.Kind == touch.Release
 		musicUI.Lock()
 		musicUI.level = level
@@ -967,13 +967,15 @@ func musicGesture(d *Display, g touch.Gesture, at image.Point) {
 	}
 }
 
-// musicSliderY is the middle of a slider's track, so a finger dragged off it vertically keeps it.
-func (r *renderer) musicSliderY(which string) int {
+// musicDragLevel is a held slider's level for a finger at x: wherever the finger has gone, above, below
+// or past either end, the slider keeps it, at its nearer end past the track.
+func (r *renderer) musicDragLevel(which string, x int) float64 {
 	l := r.musicLayout()
+	t := l.volTrack
 	if which == "bright" {
-		return (l.brightTr.Min.Y + l.brightTr.Max.Y) / 2
+		t = l.brightTr
 	}
-	return (l.volTrack.Min.Y + l.volTrack.Max.Y) / 2
+	return min(max(float64(x-t.Min.X)/float64(max(t.Dx(), 1)), 0), 1)
 }
 
 // musicTap is a button or a tile.

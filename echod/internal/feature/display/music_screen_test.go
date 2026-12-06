@@ -377,3 +377,25 @@ func TestTheRestOfAClosingSwipeIsQuiet(t *testing.T) {
 		t.Errorf("a new swipe up from the bottom opened %q, not the music panel", d.customs.up)
 	}
 }
+
+// A finger holding a slider keeps it wherever it goes: past the right end is the top, past the left
+// the bottom, off the pill up or down where it is across.
+func TestAHeldSliderKeepsTheFinger(t *testing.T) {
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, showWide, showHigh)))
+	l := r.musicLayout()
+	for _, which := range []string{"vol", "bright"} {
+		tr := l.volTrack
+		if which == "bright" {
+			tr = l.brightTr
+		}
+		if got := r.musicDragLevel(which, tr.Max.X+200); got != 1 {
+			t.Errorf("%s: past the right end %.2f, want 1", which, got)
+		}
+		if got := r.musicDragLevel(which, tr.Min.X-200); got != 0 {
+			t.Errorf("%s: past the left end %.2f, want 0", which, got)
+		}
+		if got := r.musicDragLevel(which, (tr.Min.X+tr.Max.X)/2); got < 0.49 || got > 0.51 {
+			t.Errorf("%s: in the middle %.2f, want 0.5", which, got)
+		}
+	}
+}
