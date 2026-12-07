@@ -409,6 +409,9 @@ func (f *Feature) Drawn(width int) Drawn {
 		s = &session{f: f, src: src, width: width, states: map[string]hass.LiveEntity{}, rendered: map[int]string{}, pending: map[string]pending{},
 			history: map[string][]point{}, graphs: map[string]int{}, pictures: map[string]shot{}, forecasts: map[string][]hass.Day{},
 			gen: f.recent.generation(), redraws: make(chan struct{}, 1)}
+		if held == nil {
+			held = f.last.page(path, time.Now())
+		}
 		if held != nil {
 			s.hold, s.holdUntil = held, time.Now().Add(holdFor)
 			// Nothing else may say there is something new by then: a dashboard that never loads.
@@ -504,14 +507,54 @@ func (s *session) got(key string, sh shot) {
 // CloseDrawn ends the drawn session, if there is one.
 func (f *Feature) CloseDrawn() {
 	f.mu.Lock()
-	s := f.drawn
+	s, path := f.drawn, f.drawnPath
 	f.drawn, f.navTo = nil, ""
 	// Under f.mu, so a session asked for right after starts with the new generation.
 	f.recent.empty()
 	f.mu.Unlock()
 	if s != nil {
+		f.keepLast(s, path)
 		s.close()
 	}
+}
+
+// lastPage is a drawn page kept from a session that closed: opening the dashboard again showed
+// "Loading" for the half second a new session takes to connect and read the dashboard, its theme and
+// the registry, every time; now the page as it was shows at once, and the new one takes its place
+// once read (session.hold). Only a page without pictures is kept, so the memory they take is still
+// let go when nobody is looking.
+type lastPage struct {
+	path string
+	view Drawn
+	at   time.Time
+}
+
+// lastFor is how long a kept page is shown again: its states are as they were when it closed, put
+// right within a second of it showing, but a page from yesterday is not worth the flash of old states.
+const lastFor = 6 * time.Hour
+
+// page is the kept page for path, if there is one young enough. With f.mu held.
+func (l *lastPage) page(path string, now time.Time) *Drawn {
+	if l.path != path || len(l.view.Sections) == 0 || now.Sub(l.at) > lastFor {
+		return nil
+	}
+	v := l.view
+	return &v
+}
+
+// keepLast keeps s's page for path as it closes, when it was read whole and has no pictures. Takes
+// s.mu, then f.mu, never both: Drawn takes them the other way round.
+func (f *Feature) keepLast(s *session, path string) {
+	s.mu.Lock()
+	ok := s.loaded && s.view.Problem == "" && len(s.view.Sections) > 0 && len(s.pictures) == 0 && len(s.wide) == 0
+	v := s.view
+	s.mu.Unlock()
+	if !ok {
+		return
+	}
+	f.mu.Lock()
+	f.last = lastPage{path: path, view: v, at: time.Now()}
+	f.mu.Unlock()
 }
 
 // Tap does what a tile's action says.

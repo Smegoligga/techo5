@@ -83,6 +83,9 @@ type Feature struct {
 	navTo string
 	// recent is the last few pictures the drawn page showed, kept between its views.
 	recent recent
+	// last is the drawn page as it was when its session closed, shown while the next one for the same
+	// path is read (keepLast).
+	last lastPage
 
 	// When the page last asked for each: a session nobody has asked for in a while is closed, however
 	// the page went away - a turn, the screen going dark, the night.
@@ -418,6 +421,7 @@ func (f *Feature) closeUnused() {
 	if f.stream != nil && time.Since(f.streamUsed) > unused {
 		s, f.stream = f.stream, nil
 	}
+	path := f.drawnPath
 	if f.drawn != nil && time.Since(f.drawnUsed) > unused {
 		d, f.drawn = f.drawn, nil
 		f.recent.empty() // nobody is looking: the memory is the device's again
@@ -427,6 +431,7 @@ func (f *Feature) closeUnused() {
 		s.close()
 	}
 	if d != nil {
+		f.keepLast(d, path)
 		d.close()
 	}
 }
