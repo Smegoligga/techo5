@@ -364,8 +364,11 @@ if [ -n "$IP" ]; then
 	ntpd -S /etc/techo5/ntp-event.sh $(t5_ntp_peers) > /dev/null 2>&1
 fi
 
-# --- Bluetooth (only on a kernel that has it; see t5_bt_up).
-t5_bt_up "$BT_MODULE" /var/log
+# --- Bluetooth (only on a kernel that has it; see t5_bt_up). In the background: bringing it up takes
+# about 4.5 s of driver probing and waiting on the Show 5, which held the daemon, and with it the screen,
+# back on every power-on. The daemon's Bluetooth audio looks again every few seconds until it is up,
+# and the bus both start is shared under a lock (t5_bt_stack).
+(t5_bt_up "$BT_MODULE" /var/log) &
 
 # --- Network keeper: bring Wi-Fi back if it is gone, and reboot after 15 minutes
 # without an address — an unattended unit must never sit unreachable.
