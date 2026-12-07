@@ -92,9 +92,11 @@ const (
 
 	DefaultDenoise = false
 
-	// What the recordings of real turns were measured at (lib/endpoint), and how far it can be set.
+	// What the recordings of real turns were measured at (lib/endpoint), and how far it can be set. Down to
+	// 0.4 s for those who speak in one breath and want the answer sooner; below that a turn would end in
+	// the gap between two words.
 	DefaultEndPause = 6
-	MinEndPause     = 6
+	MinEndPause     = 4
 	MaxEndPause     = 20
 )
 
