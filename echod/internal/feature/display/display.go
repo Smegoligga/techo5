@@ -288,8 +288,8 @@ type Display struct {
 	dev       *screen.Device
 	r         *renderer
 
-	// booting is the splash: from the first frame until Home Assistant is listening and at least
-	// splashMin has passed.
+	// booting is the splash: from the first frame until Home Assistant is listening (and splashMin has
+	// passed, none now).
 	booting bool
 	started time.Time
 	// tried is the splash having asked Home Assistant once whether it takes the device's token, so a

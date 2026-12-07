@@ -17,8 +17,8 @@ func TestTheSplashGivesWay(t *testing.T) {
 		here, ringing, wifi, access, refused, asking bool
 		want                                         bool
 	}{
-		{"listening, too soon", time.Second, true, false, false, true, false, false, false},
-		{"listening", splashMin, true, false, false, true, false, false, true},
+		{"listening at once", 0, true, false, false, true, false, false, true},
+		{"listening", time.Second, true, false, false, true, false, false, true},
 		{"a ring", time.Second, false, true, false, true, false, false, true},
 		{"the Wi-Fi page", time.Second, false, false, true, true, false, false, true},
 		{"no access, waiting", noHomeAssistantWait - time.Second, false, false, false, false, false, false, false},

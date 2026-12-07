@@ -50,8 +50,10 @@ const (
 	// sits watching a screen that looks stuck.
 	waitingAfter = 12 * time.Second
 
-	// splashMin is the least the splash is shown, so a fast connection still shows the mark.
-	splashMin = 4 * time.Second
+	// splashMin is the least the splash is shown. None: the bootloader has shown the mark already, and
+	// Home Assistant is listening 1.4 to 2.8 s after the screen opens, so a floor of 4 s only held the
+	// home screen back, by up to 2.7 s on every start.
+	splashMin = 0
 
 	// noAddressWait is how long after the start a device with no network address waits before the Wi-Fi
 	// page opens by itself, ending the splash: long enough for a lease on a slow network, short enough
