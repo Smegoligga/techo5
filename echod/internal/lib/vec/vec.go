@@ -56,3 +56,18 @@ func SumSquares(a []float32) float32 {
 	}
 	return s
 }
+
+// dot4Go is four inner products of x, with the rows of w that start stride apart: w[0:], w[stride:],
+// w[2*stride:] and w[3*stride:], each as long as x. A convolution's filters are such rows, and every
+// one of them meets the same window of input.
+func dot4Go(x, w []float32, stride int) (s0, s1, s2, s3 float32) {
+	n := len(x)
+	w0, w1, w2, w3 := w[:n], w[stride:stride+n], w[2*stride:2*stride+n], w[3*stride:3*stride+n]
+	for i, v := range x {
+		s0 += v * w0[i]
+		s1 += v * w1[i]
+		s2 += v * w2[i]
+		s3 += v * w3[i]
+	}
+	return
+}

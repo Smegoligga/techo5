@@ -82,7 +82,100 @@ func unary(f func(float32) float32) kernel {
 	}
 }
 
-func elementwise(f func(a, b float32) float32) kernel {
+// The elementwise operations that have loops of their own (elementwiseFast): the wake word models
+// spend a quarter of their time on Maximum of a tensor and a number, and through f that is a call per
+// element, and on 32-bit ARM the builtin max is a call to the runtime as well.
+type binOp int
+
+const (
+	binOther binOp = iota
+	binAdd
+	binMul
+	binMax
+	binMin
+)
+
+// fmax32 and fmin32 are the builtin max and min of two float32s, NaN and the zeros' signs as the
+// runtime has them (runtime/minmax.go), in comparisons the compiler keeps inline.
+func fmax32(x, y float32) float32 {
+	if y != y || y > x {
+		return y
+	}
+	if x != x || x > y || x != 0 {
+		return x
+	}
+	return math.Float32frombits(math.Float32bits(x) & math.Float32bits(y))
+}
+
+func fmin32(x, y float32) float32 {
+	if y != y || y < x {
+		return y
+	}
+	if x != x || x < y || x != 0 {
+		return x
+	}
+	return math.Float32frombits(math.Float32bits(x) | math.Float32bits(y))
+}
+
+// elementwiseFast does op over y from a and b, either the same length as y or one number, without the
+// activation; it reports whether it could.
+func elementwiseFast(op binOp, a, b, y []float32) bool {
+	n := len(y)
+	switch {
+	case op == binOther:
+		return false
+	case len(a) == n && len(b) == 1:
+		v := b[0]
+		a = a[:n]
+		switch op {
+		case binAdd:
+			for i, x := range a {
+				y[i] = x + v
+			}
+		case binMul:
+			for i, x := range a {
+				y[i] = x * v
+			}
+		case binMax:
+			for i, x := range a {
+				y[i] = fmax32(x, v)
+			}
+		case binMin:
+			for i, x := range a {
+				y[i] = fmin32(x, v)
+			}
+		}
+		return true
+	case len(a) == n && len(b) == n:
+		a, b = a[:n], b[:n]
+		switch op {
+		case binAdd:
+			for i := range y {
+				y[i] = a[i] + b[i]
+			}
+		case binMul:
+			for i := range y {
+				y[i] = a[i] * b[i]
+			}
+		case binMax:
+			for i := range y {
+				y[i] = fmax32(a[i], b[i])
+			}
+		case binMin:
+			for i := range y {
+				y[i] = fmin32(a[i], b[i])
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func elementwise(f func(a, b float32) float32, ops ...binOp) kernel {
+	op := binOther
+	if len(ops) > 0 {
+		op = ops[0]
+	}
 	return func(o *OpDesc, in, out []*Tensor) error {
 		a, b, y := in[0], in[1], out[0]
 		shape, err := broadcastShape(a.Shape, b.Shape)
@@ -92,6 +185,15 @@ func elementwise(f func(a, b float32) float32) kernel {
 		y.resize(shape)
 		act := o.act
 		n := y.Count()
+
+		if elementwiseFast(op, a.F32[:a.Count()], b.F32[:b.Count()], y.F32[:n]) {
+			if act != ActNone {
+				for i, v := range y.F32[:n] {
+					y.F32[i] = activate(v, act)
+				}
+			}
+			return nil
+		}
 
 		if a.Count() == n && b.Count() == n {
 			for i := range n {
@@ -380,12 +482,12 @@ func init() {
 		OpFullyConnected: fullyConnected,
 		OpBatchMatMul:    batchMatMul,
 
-		OpAdd:     elementwise(func(a, b float32) float32 { return a + b }),
+		OpAdd:     elementwise(func(a, b float32) float32 { return a + b }, binAdd),
 		OpSub:     elementwise(func(a, b float32) float32 { return a - b }),
-		OpMul:     elementwise(func(a, b float32) float32 { return a * b }),
+		OpMul:     elementwise(func(a, b float32) float32 { return a * b }, binMul),
 		OpDiv:     elementwise(func(a, b float32) float32 { return a / b }),
-		OpMaximum: elementwise(func(a, b float32) float32 { return max(a, b) }),
-		OpMinimum: elementwise(func(a, b float32) float32 { return min(a, b) }),
+		OpMaximum: elementwise(func(a, b float32) float32 { return max(a, b) }, binMax),
+		OpMinimum: elementwise(func(a, b float32) float32 { return min(a, b) }, binMin),
 		OpSquaredDiff: elementwise(func(a, b float32) float32 {
 			d := a - b
 			return d * d

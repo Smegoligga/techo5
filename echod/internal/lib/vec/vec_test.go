@@ -226,3 +226,53 @@ func BenchmarkAXPY(b *testing.B) {
 		})
 	}
 }
+
+// Dot4 is Dot with each of four rows of w, within float32 rounding, for every length the convolutions
+// use and the odd ones around them, and rows packed tight or spread out.
+func TestDot4AgreesWithDot(t *testing.T) {
+	rng := rand.New(rand.NewPCG(4, 4))
+	for _, n := range []int{1, 2, 3, 7, 8, 24, 48, 71, 72, 96, 216, 288} {
+		for _, gap := range []int{0, 1, 5} {
+			stride := n + gap
+			x := make([]float32, n)
+			w := make([]float32, 3*stride+n)
+			for i := range x {
+				x[i] = rng.Float32()*2 - 1
+			}
+			for i := range w {
+				w[i] = rng.Float32()*2 - 1
+			}
+			s := [4]float32{}
+			s[0], s[1], s[2], s[3] = Dot4(x, w, stride)
+			for r := range 4 {
+				want := Dot(x, w[r*stride:r*stride+n])
+				if d := math.Abs(float64(s[r] - want)); d > 1e-4*math.Max(1, math.Abs(float64(want))) {
+					t.Errorf("n=%d stride=%d row %d: %v, Dot says %v", n, stride, r, s[r], want)
+				}
+			}
+		}
+	}
+}
+
+func TestDot4OfAnEmptySlice(t *testing.T) {
+	if a, b, c, d := Dot4(nil, nil, 0); a != 0 || b != 0 || c != 0 || d != 0 {
+		t.Errorf("got %v %v %v %v", a, b, c, d)
+	}
+}
+
+func TestDot4PanicsOnShortRows(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("no panic for a fourth row that runs past w")
+		}
+	}()
+	Dot4(make([]float32, 8), make([]float32, 3*8+7), 8)
+}
+
+func BenchmarkDot4(b *testing.B) {
+	x := make([]float32, 288)
+	w := make([]float32, 4*288)
+	for b.Loop() {
+		Dot4(x, w, 288)
+	}
+}

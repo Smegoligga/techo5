@@ -24,6 +24,18 @@ func AXPY(dst []float32, gain float32, x []float32) {
 	axpyNEON(&dst[0], &x[0], len(x), gain)
 }
 
+// Dot4 is Dot of x with each of the four rows of w that start stride apart. Here four Dots: the NEON
+// kernel already keeps the load unit busy, and this way the sums are the ones Dot gives, bit for bit.
+func Dot4(x, w []float32, stride int) (s0, s1, s2, s3 float32) {
+	if len(x) == 0 {
+		return
+	}
+	n := len(x)
+	_ = w[3*stride+n-1]
+	return dotNEON(&x[0], &w[0], n), dotNEON(&x[0], &w[stride], n),
+		dotNEON(&x[0], &w[2*stride], n), dotNEON(&x[0], &w[3*stride], n)
+}
+
 //go:noescape
 func dotNEON(a, b *float32, n int) float32
 

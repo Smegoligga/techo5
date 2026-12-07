@@ -42,11 +42,41 @@ func conv2D(o *OpDesc, in, out []*Tensor) error {
 	}
 
 	xd, wd, yd := x.F32, w.F32, y.F32
+	// Where window rows are whole dot products, four filters at a time meet each window row together
+	// (vec.Dot4): on the Echo's VFP unit Dot waits on loads, and four filters share one load of the
+	// input. The sums per filter are grouped as before, bias then row by row.
+	four := wholeRows && p.dilationW == 1
+	fstride := kh * kw * ic
 	yi := 0
 	for b := 0; b < batch; b++ {
 		for oy := 0; oy < oh; oy++ {
 			for ox := 0; ox < ow; ox++ {
-				for f := 0; f < oc; f++ {
+				f := 0
+				for ; four && f+4 <= oc; f += 4 {
+					var a0, a1, a2, a3 float32
+					if bias != nil {
+						a0, a1, a2, a3 = bias[f], bias[f+1], bias[f+2], bias[f+3]
+					}
+					for ky := 0; ky < kh; ky++ {
+						iy := oy*p.strideH - padH + ky*p.dilationH
+						if iy < 0 || iy >= ih {
+							continue
+						}
+						x0 := ox*p.strideW - padW
+						lo, hi := max(0, -x0), min(kw, iw-x0)
+						if hi <= lo {
+							continue
+						}
+						n := (hi - lo) * ic
+						xo := ((b*ih+iy)*iw + x0 + lo) * ic
+						wo := ((f*kh+ky)*kw + lo) * ic
+						s0, s1, s2, s3 := vec.Dot4(xd[xo:xo+n], wd[wo:wo+3*fstride+n], fstride)
+						a0, a1, a2, a3 = a0+s0, a1+s1, a2+s2, a3+s3
+					}
+					yd[yi], yd[yi+1], yd[yi+2], yd[yi+3] = activate(a0, p.act), activate(a1, p.act), activate(a2, p.act), activate(a3, p.act)
+					yi += 4
+				}
+				for ; f < oc; f++ {
 					var acc float32
 					if bias != nil {
 						acc = bias[f]
